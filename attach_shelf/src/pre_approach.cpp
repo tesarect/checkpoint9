@@ -1,6 +1,13 @@
+#include <chrono>
+#include <cstdio>
 #include <geometry_msgs/msg/twist.hpp>
+#include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
+#include <tf2/LinearMath/Matrix3x3.h>
+#include <tf2/LinearMath/Quaternion.h>
+
+using namespace std::chrono_literals;
 
 class PreApproach : public rclcpp::Node {
 public:
@@ -17,108 +24,194 @@ public:
         "/scan", 10,
         std::bind(&PreApproach::scan_callback, this, std::placeholders::_1));
 
+    odom_subscription_ = this->create_subscription<nav_msgs::msg::Odometry>(
+        "/diffbot_base_controller/odom", 10,
+        std::bind(&PreApproach::odom_callback, this, std::placeholders::_1));
+
     cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>(
         "/diffbot_base_controller/cmd_vel_unstamped", 10);
 
-    // Initialize state
-    obstacle_detected_ = false;
-    rotation_completed_ = false;
+    // Initialize state machine
+    current_state_ = State::MOVING_FORWARD;
+    front_distance_ = std::numeric_limits<double>::infinity();
+    current_yaw_ = 0.0;
+    target_yaw_ = 0.0;
 
-    // Send forward commands until obstacle detected
-    move_timer_ =
-        this->create_wall_timer(std::chrono::milliseconds(100),
-                                std::bind(&PreApproach::move_forward, this));
+    // Control loop timer - runs the state machine
+    control_timer_ = this->create_wall_timer(
+        100ms, std::bind(&PreApproach::control_loop, this));
 
     RCLCPP_INFO(this->get_logger(),
-                "Pre-approach node started. Target distance: %.2f m, Rotation: "
+                "Pre-approach started. CurState: %s Target: %.2f m, Rotation: "
                 "%d degrees",
-                obstacle_distance_, degrees_to_rotate_);
+                state_to_string(current_state_).c_str(), obstacle_distance_,
+                degrees_to_rotate_);
   }
 
 private:
+  // State machine states
+  enum class State { MOVING_FORWARD, STOPPING, ROTATING, FINISHED };
+
+  std::string state_to_string(State state) {
+    switch (state) {
+    case State::MOVING_FORWARD:
+      return "MOVING_FORWARD";
+    case State::STOPPING:
+      return "STOPPING";
+    case State::ROTATING:
+      return "ROTATING";
+    case State::FINISHED:
+      return "FINISHED";
+    default:
+      return "UNKNOWN";
+    }
+  }
+
   void scan_callback(const sensor_msgs::msg::LaserScan::SharedPtr msg) {
     // Get front laser reading
     int front_index = msg->ranges.size() / 2;
-    double front_distance = msg->ranges[front_index];
-
-    RCLCPP_INFO(this->get_logger(), "Front distance: %.2f m", front_distance);
-
-    // Check if we hit the obstacle and haven't started rotation yet
-    if (front_distance <= obstacle_distance_ && !obstacle_detected_) {
-      obstacle_detected_ = true;
-      RCLCPP_INFO(this->get_logger(),
-                  "Obstacle detected at %.2f m. Stopping and rotating.",
-                  front_distance);
-
-      // Stop the robot first
-      stop_robot();
-
-      // Start rotation immediately
-      start_rotation();
-    }
+    front_distance_ = msg->ranges[front_index];
   }
 
-  void move_forward() {
-    // Only move if no obstacle detected and not finished
-    if (!obstacle_detected_ && !rotation_completed_) {
-      auto twist_msg = geometry_msgs::msg::Twist();
-      twist_msg.linear.x = 0.5; // Move forward at 0.1 m/s
-      twist_msg.angular.z = 0.0;
-      cmd_vel_publisher_->publish(twist_msg);
-    }
+  void odom_callback(const nav_msgs::msg::Odometry::SharedPtr msg) {
+    // Convert quaternion to yaw angle
+    tf2::Quaternion q(
+        msg->pose.pose.orientation.x, msg->pose.pose.orientation.y,
+        msg->pose.pose.orientation.z, msg->pose.pose.orientation.w);
+
+    tf2::Matrix3x3 m(q);
+    double roll, pitch;
+    m.getRPY(roll, pitch, current_yaw_);
   }
 
-  void stop_robot() {
+  void control_loop() {
     auto twist_msg = geometry_msgs::msg::Twist();
+
+    // Just printing status once in a while - need to remove later
+    static int loop_count = 0;
+    if (loop_count++ % 10 == 0) {
+      RCLCPP_INFO(this->get_logger(), "State: %s, Front distance: %.2f m",
+                  state_to_string(current_state_).c_str(), front_distance_);
+    }
+
+    switch (current_state_) {
+    case State::MOVING_FORWARD:
+      handle_moving_forward(twist_msg);
+      break;
+
+    case State::STOPPING:
+      handle_stopping(twist_msg);
+      break;
+
+    case State::ROTATING:
+      handle_rotating(twist_msg);
+      break;
+
+    case State::FINISHED:
+      handle_finished(twist_msg);
+      break;
+    }
+
+    cmd_vel_publisher_->publish(twist_msg);
+  }
+
+  void handle_moving_forward(geometry_msgs::msg::Twist &twist_msg) {
+    double braking_distance = 0.30;
+    double effective_stop_distance = obstacle_distance_ + braking_distance;
+
+    if (front_distance_ <= obstacle_distance_) {
+      // Obstacle detected - stop
+      twist_msg.linear.x = 0.0;
+      twist_msg.angular.z = 0.0;
+
+      current_state_ = State::STOPPING;
+
+      RCLCPP_INFO(this->get_logger(),
+                  "Obstacle detected at %.2f m. Stopping...", front_distance_);
+    } else if (front_distance_ >= effective_stop_distance) {
+      // Keep moving forward at higher speed
+      twist_msg.linear.x = 0.6;
+      twist_msg.angular.z = 0.0;
+    } else {
+      // Keep moving forward at lower speed
+      twist_msg.linear.x = 0.1;
+      twist_msg.angular.z = 0.0;
+      // RCLCPP_INFO(this->get_logger(), "Slowing down . . .");
+    }
+  }
+
+  void handle_stopping(geometry_msgs::msg::Twist &twist_msg) {
+    // Stop for a brief moment before rotating
     twist_msg.linear.x = 0.0;
     twist_msg.angular.z = 0.0;
-    cmd_vel_publisher_->publish(twist_msg);
 
-    RCLCPP_INFO(this->get_logger(), "Robot stopped.");
-  }
+    current_state_ = State::ROTATING;
 
-  void start_rotation() {
-    // Calculate rotation duration (assuming 30 deg/s)
-    double rotation_duration = std::abs(degrees_to_rotate_) / 30.0;
+    // Set target yaw ( current position + desired rotation )
+    double target_rotation_rad =
+        degrees_to_rotate_ * M_PI / 180.0; // Convert to radians
+    target_yaw_ = current_yaw_ + target_rotation_rad;
 
-    // Start rotating
-    auto twist_msg = geometry_msgs::msg::Twist();
-    twist_msg.linear.x = 0.0;
-    twist_msg.angular.z = (degrees_to_rotate_ > 0) ? 0.5 : -0.5; // 30 deg/s
-    cmd_vel_publisher_->publish(twist_msg);
-
-    RCLCPP_INFO(this->get_logger(), "Starting rotation for %.1f seconds...",
-                rotation_duration);
-
-    // Set timer to stop rotation
-    stop_rotation_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(static_cast<int>(rotation_duration * 1000)),
-        std::bind(&PreApproach::stop_rotation, this));
-  }
-
-  void stop_rotation() {
-    stop_robot();
-    rotation_completed_ = true;
+    // Normalize angle to +/- PI
+    while (target_yaw_ > M_PI)
+      target_yaw_ -= 2.0 * M_PI;
+    while (target_yaw_ < -M_PI)
+      target_yaw_ += 2.0 * M_PI;
 
     RCLCPP_INFO(this->get_logger(),
-                "Rotation completed. Robot positioned facing the shelf.");
-    RCLCPP_INFO(this->get_logger(), "Pre-approach sequence finished.");
+                "Starting rotation from %.2f to %.2f rad (%.1f to %.1f deg)",
+                current_yaw_, target_yaw_, current_yaw_ * 180.0 / M_PI,
+                target_yaw_ * 180.0 / M_PI);
   }
 
-  // Parameters
+  void handle_rotating(geometry_msgs::msg::Twist &twist_msg) {
+    // Calculate angle difference
+    double angle_diff = target_yaw_ - current_yaw_;
+
+    // Handle angle wrap-around (shortest path)
+    while (angle_diff > M_PI)
+      angle_diff -= 2.0 * M_PI;
+    while (angle_diff < -M_PI)
+      angle_diff += 2.0 * M_PI;
+
+    // Check if we're close enough to target (within 2 degrees)
+    if (std::abs(angle_diff) < 0.035) // 2 degrees in radians
+    {
+      // Rotation complete
+      twist_msg.linear.x = 0.0;
+      twist_msg.angular.z = 0.0;
+
+      current_state_ = State::FINISHED;
+      RCLCPP_INFO(this->get_logger(),
+                  "Rotation completed. Final yaw: %.2f rad (%.1f deg)",
+                  current_yaw_, current_yaw_ * 180.0 / M_PI);
+    } else {
+      // Rotating
+      twist_msg.linear.x = 0.0;
+      twist_msg.angular.z = (angle_diff > 0) ? 0.5236 : -0.5236; // ~30.0 deg/s
+    }
+  }
+
+  void handle_finished(geometry_msgs::msg::Twist &twist_msg) {
+    // Stay stopped or shutdown, have to be initiated
+    twist_msg.linear.x = 0.0;
+    twist_msg.angular.z = 0.0;
+  }
+
   double obstacle_distance_;
   int degrees_to_rotate_;
 
-  // State flags
-  bool obstacle_detected_;
-  bool rotation_completed_;
+  // State machine
+  State current_state_;
+  double front_distance_;
+  double current_yaw_;
+  double target_yaw_;
 
-  // ROS2 objects
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr
       scan_subscription_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
-  rclcpp::TimerBase::SharedPtr move_timer_;
-  rclcpp::TimerBase::SharedPtr stop_rotation_timer_;
+  rclcpp::TimerBase::SharedPtr control_timer_;
 };
 
 int main(int argc, char *argv[]) {
