@@ -1,3 +1,4 @@
+#include "rclcpp/utilities.hpp"
 #include <chrono>
 #include <cstdio>
 #include <geometry_msgs/msg/twist.hpp>
@@ -152,7 +153,7 @@ private:
         degrees_to_rotate_ * M_PI / 180.0; // Convert to radians
     target_yaw_ = current_yaw_ + target_rotation_rad;
 
-    // Normalize angle to +/- PI
+    // Normalize angle to +/- PI (Handle angle wrap-around or shortest path)
     while (target_yaw_ > M_PI)
       target_yaw_ -= 2.0 * M_PI;
     while (target_yaw_ < -M_PI)
@@ -168,14 +169,15 @@ private:
     // Calculate angle difference
     double angle_diff = target_yaw_ - current_yaw_;
 
-    // Handle angle wrap-around (shortest path)
+    // Normalize angle to +/- PI (Handle angle wrap-around or shortest path)
     while (angle_diff > M_PI)
       angle_diff -= 2.0 * M_PI;
     while (angle_diff < -M_PI)
       angle_diff += 2.0 * M_PI;
 
-    // Check if we're close enough to target (within 2 degrees)
-    if (std::abs(angle_diff) < 0.035) // 2 degrees in radians
+    // Check for target (tolerance of 2 degrees)
+    // if (std::abs(angle_diff) < 0.035) // 2 degrees in radians
+    if (std::abs(angle_diff) < 0.017) // 1 degrees in radians
     {
       // Rotation complete
       twist_msg.linear.x = 0.0;
@@ -188,14 +190,35 @@ private:
     } else {
       // Rotating
       twist_msg.linear.x = 0.0;
-      twist_msg.angular.z = (angle_diff > 0) ? 0.5236 : -0.5236; // ~30.0 deg/s
+      if (std::abs(angle_diff) <= 0.2) {
+        // Slower angular velocity
+        twist_msg.angular.z = (angle_diff > 0) ? 0.20 : -0.20; // ~11 deg/s
+      } else {
+        // Faster angular velocity
+        twist_msg.angular.z = (angle_diff > 0) ? 0.52 : -0.52; // ~30 deg/s
+      }
     }
   }
 
   void handle_finished(geometry_msgs::msg::Twist &twist_msg) {
-    // Stay stopped or shutdown, have to be initiated
+    // Complete stop
     twist_msg.linear.x = 0.0;
     twist_msg.angular.z = 0.0;
+
+    // Prevent multiple shutdown
+    static bool shutdown_initiated = false;
+
+    if (!shutdown_initiated) {
+      shutdown_initiated = true;
+      RCLCPP_INFO(this->get_logger(),
+                  "Pre-approach sequence completed. Shutting down node.");
+
+      // Cancel main timer
+      control_timer_->cancel();
+
+      // Complete shutdown
+      rclcpp::shutdown();
+    }
   }
 
   double obstacle_distance_;
