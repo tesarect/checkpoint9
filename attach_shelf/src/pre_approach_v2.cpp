@@ -1,10 +1,13 @@
 #include "attach_shelf/srv/go_to_location.hpp"
+#include "rclcpp/client.hpp"
 #include "rclcpp/subscription.hpp"
 #include "rclcpp/utilities.hpp"
 #include <chrono>
 #include <cstdio>
 #include <functional>
 #include <geometry_msgs/msg/twist.hpp>
+#include <ios>
+#include <memory>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
@@ -37,14 +40,14 @@ public:
     cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>(
         "/diffbot_base_controller/cmd_vel_unstamped", 10);
 
-    approach_shelf_subscription_ =
-        this->create_subscription<attach_shelf::srv::GoToLocation>(
+    approach_shelf_client_ =
+        this->create_client<attach_shelf::srv::GoToLocation>(
             "/approach_shelf", 10,
             std::bind(&PreApproach::approach_shelf_callback, this,
                       std::placeholders::_1));
 
     // Initialize state machine
-    current_state_ = State::STOP;
+    current_state_ = State::MOVING_FORWARD;
 
     front_distance_ = std::numeric_limits<double>::infinity();
     current_yaw_ = 0.0;
@@ -101,23 +104,8 @@ private:
     m.getRPY(roll, pitch, current_yaw_);
   }
 
-//   void approach_shelf_callback(
-//       const attach_shelf::srv::GoToLocation::Request::SharedPtr request,
-//       attach_shelf::srv::GoToLocation::Response::SharedPtr response) {
-//     attach_to_shelf_ = msg->attach_shelf;
-//     shelf_gap_ = msg->complete;
-//   }
-
   void control_loop() {
     auto twist_msg = geometry_msgs::msg::Twist();
-
-    // Just printing status once in a while - need to remove later
-    // static int loop_count = 0;
-    // if (loop_count++ % 10 == 0) {
-    //   RCLCPP_INFO(this->get_logger(), "State: %s, Front distance: %.2f m",
-    //               state_to_string(current_state_).c_str(), front_distance_);
-    // }
-
 
     switch (current_state_) {
     case State::MOVING_FORWARD:
@@ -137,7 +125,7 @@ private:
       break;
 
     case State::APPROACH_SHELF:
-      handle_approach_shelf(twist_msg);
+      handle_approach_shelf();
       break;
 
     case State::FINISHED:
@@ -222,7 +210,13 @@ private:
       twist_msg.linear.x = 0.0;
       twist_msg.angular.z = 0.0;
 
-      current_state_ = State::APPROACH_SHELF;
+      // Need to convert this block into ternary operator
+      if (final_approach_) {
+        current_state_ = State::APPROACH_SHELF;
+      } else {
+        current_state_ = State::FINISHED;
+      }
+
       RCLCPP_INFO(this->get_logger(),
                   "Rotation completed. Final yaw: %.2f rad (%.1f deg)",
                   current_yaw_, current_yaw_ * 180.0 / M_PI);
@@ -239,8 +233,24 @@ private:
     }
   }
 
-  void handle_approach_shelf(geometry_msgs::msg::Twist &twist_msg) {
+  void handle_approach_shelf(
+      attach_shelf::srv::GoToLocation::Reqest &request,
+      const attach_shelf::srv::GoToLocation::Response::SharedPtr response) {
+    request->attach_to_shelf = true;
 
+    // TODO : need to verify this how to handle response
+    using ServiceResponseFuture =
+        rclcpp::Client<attach_shelf::srv::GoToLocation>::SharedFuture;
+    auto response_received_callback = [this](ServiceResponseFuture future) {
+      auto response = future.get();
+      RCLCPP_INFO(this->get_logger(), "attach_shelf completed : "
+                                          << std::boolalpha(response.complete));
+    };
+
+    approach_shelf_client_->async_send_request(request,
+                                               response_received_callback);
+
+    // TODO: Change state afte we recive response as complete
     current_state_ = State::FINISHED;
   }
 
@@ -265,22 +275,22 @@ private:
     }
   }
 
+  double obstacle_distance_;
+  int degrees_to_rotate_;
+  State current_state_;
+  double front_distance_;
+  double current_yaw_;
+  double target_yaw_;
+  //   bool attach_to_shelf_;
+  bool shelf_gap_;
 
-double obstacle_distance_;
-int degrees_to_rotate_;
-State current_state_;
-double front_distance_;
-double current_yaw_;
-double target_yaw_;
-bool attach_to_shelf_;
-bool shelf_gap_;
-
-rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_subscription_;
-rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
-rclcpp::Subscription<attach_shelf::srv::GoToLocation>::SharedPtr
-    approach_shelf_subscription_;
-rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
-rclcpp::TimerBase::SharedPtr control_timer_;
+  rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr
+      scan_subscription_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
+  rclcpp::Client<attach_shelf::srv::GoToLocation>::SharedPtr
+      approach_shelf_client_;
+  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
+  rclcpp::TimerBase::SharedPtr control_timer_;
 }
 
 int main(int argc, char *argv[]) {

@@ -31,9 +31,11 @@ using namespace std::chrono_literals;
 class ApproachServiceServer : public rclcpp::Node {
 public:
   ApproachServiceServer() : Node("approach_service_node") {
-    approach_service_ = this->create_service<attach_shelf::srv::GoToLocation>(
-        "approach_shelf",
-        std::bind(&ApproachServiceServer::handle_approach_shelf, this, _1, _2));
+    approach_shelf_service_ =
+        this->create_service<attach_shelf::srv::GoToLocation>(
+            "approach_shelf",
+            std::bind(&ApproachServiceServer::handle_approach_shelf, this, _1,
+                      _2));
 
     laser_sub_ = this->create_subscription<sensor_msgs::msg::LaserScan>(
         "/scan", 10, std::bind(&LaserProcessorNode::laser_callback, this, _1));
@@ -45,23 +47,25 @@ public:
         "/diffbot_base_controller/odom", 10,
         std::bind(&ApproachServiceServer::odom_callback, this,
                   std::placeholders::_1));
-    cmd_pub_ =
-        this->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
 
+    cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>(
+        "/diffbot_base_controller/cmd_vel_unstamped", 10);
+
+    // TODO : Do i need to create wall timer
     timer_ =
         this->create_wall_timer(std::chrono::milliseconds(100),
                                 std::bind(&SimpleGoToGoal::control_loop, this));
 
     RCLCPP_INFO(this->get_logger(),
-                "Approach service Started. [Service available at "
-                "`/approach_shelf`");
+                "Approach Shelf service Started @ `/approach_shelf`");
   }
 
 private:
-  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_pub_;
+  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PointStamped>::SharedPtr goal_sub_;
-  rclcpp::Service<attach_shelf::srv::GoToLocation>::SharedPtr approach_service_;
+  rclcpp::Service<attach_shelf::srv::GoToLocation>::SharedPtr
+      approach_shelf_service_;
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr laser_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::make_shared<tf2_ros::TransformBroadcaster> cart_static_tf_broadcaster_;
@@ -72,8 +76,7 @@ private:
   void laser_callback(const sensor_msgs::msg::LaserScan::SharedPtr msg) {
 
     if (!intensity_data.empty() && !carts_tf_initiated) {
-      // if intesity is not empty and legs not found yet and static tf not
-      // initated yet
+      // intesity not empty AND legs not found AND static tf not initated
       const std::vector<float> &intensity_data = msg->intensities;
       get_midpoint_btw_carts_legs(&intensity_data);
     }
@@ -82,7 +85,7 @@ private:
     front_distance_ = msg->ranges[front_index];
   }
 
-  // Do we need odom for our approach behaviour ?
+  // TODO : Do we need odom for our approach behaviour ?
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr msg) {
     // Convert quaternion to yaw angle
     tf2::Quaternion q(
@@ -144,26 +147,29 @@ private:
       size_t left_index = first.end;
       size_t right_index = second.start;
 
-      if (left_index >= ranges.size() || right_index >= ranges.size()) {
-        RCLCPP_WARN(this->get_logger(), "Index out of range.");
-        return;
-      }
+      //   if (left_index >= ranges.size() || right_index >= ranges.size()) {
+      //     RCLCPP_WARN(this->get_logger(), "Index out of range.");
+      //     return;
+      //   }
 
-      broadcast_carts_frames_static_transform(&left_index, &right_index);
+      broadcast_cart_frames_static_transform(&left_index, &right_index);
 
     } else {
-      // make sure update_response is false
+      // TODO : make sure update_response is false
     }
   }
 
-  void broadcast_carts_frames_static_transform(*left_index, *right_index) {
+  void broadcast_cart_frames_static_transform(*left_index, *right_index) {
+
+    //   TODO : need to figure out how to handle `msg` as the function have been
+    //   splited based on functionality
     float range_left = ranges[left_index];
     float range_right = ranges[right_index];
 
-    if (!std::isfinite(range_left) || !std::isfinite(range_right)) {
-      RCLCPP_WARN(this->get_logger(), "Invalid range at island edges.");
-      return;
-    }
+    // if (!std::isfinite(range_left) || !std::isfinite(range_right)) {
+    //   RCLCPP_WARN(this->get_logger(), "Invalid range at island edges.");
+    //   return;
+    // }
 
     float angle_left = msg->angle_min + left_index * msg->angle_increment;
     float angle_right = msg->angle_min + right_index * msg->angle_increment;
@@ -210,11 +216,13 @@ private:
   }
 
   void handle_final_approach() {
+    //   TODO'S :
     // 1. if `attach_frame` parameter true, Need to move the bot to static
     //    tf(cart_frame) first
     // 2. And then need to move 30cm ahead so that botis placed beneath the
     //    shelfs center and stop the bot.
     // 3. now lift the shelf as mentioned
+    // 4. change the response `complete` to true
   }
 }
 
