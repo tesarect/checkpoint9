@@ -20,10 +20,8 @@ private:
   void scan_callback(const sensor_msgs::msg::LaserScan::SharedPtr msg) {
     const std::vector<float> &data = msg->intensities;
 
-    if (data.empty()) {
-      // RCLCPP_WARN(this->get_logger(), "Received empty intensity data.");
+    if (data.empty())
       return;
-    }
 
     struct Island {
       size_t start;
@@ -31,50 +29,35 @@ private:
     };
 
     std::vector<Island> islands;
-    bool in_island = false;
-    size_t island_start = 0;
+    auto it = data.begin();
 
-    for (size_t i = 0; i < data.size(); ++i) {
-      if (data[i] >= threshold_) {
-        if (!in_island) {
-          in_island = true;
-          island_start = i;
-        }
-      } else {
-        if (in_island) {
-          islands.push_back({island_start, i - 1});
-          in_island = false;
+    while (it != data.end() && islands.size() < 2) {
+      // Find start of island (first above threshold)
+      it = std::find_if(it, data.end(),
+                        [this](float val) { return val >= threshold_; });
 
-          // Breal the loop after 2 islands
-          if (islands.size() == 2) {
-            break;
-          }
-        }
-      }
+      if (it == data.end())
+        break;
+
+      // auto start = std::distance(data.begin(), it);
+      auto start = static_cast<size_t>(std::distance(data.begin(), it));
+
+      // Find end of island (first below threshold after start)
+      it = std::find_if(it, data.end(),
+                        [this](float val) { return val < threshold_; });
+
+      auto end = (it == data.end()) ? data.size() - 1
+                                    : std::distance(data.begin(), it) - 1;
+
+      islands.push_back({start, end});
     }
 
-    // Handle case where second island runs to the end
-    if (in_island && islands.size() < 2) {
-      islands.push_back({island_start, data.size() - 1});
-    }
-
-    // Less than 2 island
-    if (islands.size() < 2) {
-      //   RCLCPP_WARN(this->get_logger(),
-      //               "Less than two islands found. Skipping window
-      //               calculation.");
+    if (islands.size() < 2)
       return;
-    }
 
     const Island &first = islands[0];
     const Island &second = islands[1];
 
-    // RCLCPP_INFO(this->get_logger(), "Island 1: Start = %zu, End = %zu",
-    //             first.start, first.end);
-    // RCLCPP_INFO(this->get_logger(), "Island 2: Start = %zu, End = %zu",
-    //             second.start, second.end);
-
-    // Compute window between first and second islands
     size_t window_start = first.end + 1;
     size_t window_end = second.start - 1;
 
@@ -83,13 +66,11 @@ private:
       RCLCPP_INFO(this->get_logger(),
                   "Window: Start = %zu, End = %zu, Size = %zu", window_start,
                   window_end, window_size);
+    } else {
+      RCLCPP_INFO(
+          this->get_logger(),
+          "No valid window between islands (they are adjacent or overlapping)");
     }
-    // else {
-    //   RCLCPP_INFO(
-    //       this->get_logger(),
-    //       "No valid window between islands (they are adjacent or
-    //       overlapping)");
-    // }
   }
 };
 

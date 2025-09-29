@@ -37,16 +37,20 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 add_executable(pre_approach src/pre_approach.cpp)
 ament_target_dependencies(pre_approach rclcpp sensor_msgs geometry_msgs nav_msgs tf2 tf2_ros tf2_geometry_msgs)
 
-add_executable(pre_approach_v2 src/pre_approach_v2.cpp)
-ament_target_dependencies(pre_approach_v2 rclcpp sensor_msgs geometry_msgs nav_msgs tf2 tf2_ros tf2_geometry_msgs)
+# add_executable(pre_approach_v2 src/pre_approach_v2.cpp)
+# ament_target_dependencies(pre_approach_v2 rclcpp sensor_msgs geometry_msgs nav_msgs tf2 tf2_ros tf2_geometry_msgs)
 
 add_executable(laser_window src/laser_window.cpp)
 ament_target_dependencies(laser_window rclcpp sensor_msgs std_msgs)
 
+add_executable(laser_window_midpoint src/laser_window_midpoint.cpp)
+ament_target_dependencies(laser_window_midpoint rclcpp sensor_msgs std_msgs geometry_msgs tf2 tf2_ros tf2_geometry_msgs)
+
 install(TARGETS
    pre_approach
-   pre_approach_v2
+#    pre_approach_v2
    laser_window
+   laser_window_midpoint
    DESTINATION lib/${PROJECT_NAME}
  )
 
