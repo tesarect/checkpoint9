@@ -101,12 +101,12 @@ private:
     m.getRPY(roll, pitch, current_yaw_);
   }
 
-  void approach_shelf_callback(
-      const attach_shelf::srv::GoToLocation::Request::SharedPtr request,
-      attach_shelf::srv::GoToLocation::Response::SharedPtr response) {
-    attach_to_shelf_ = msg->attach_shelf;
-    shelf_gap_ = msg->complete;
-  }
+//   void approach_shelf_callback(
+//       const attach_shelf::srv::GoToLocation::Request::SharedPtr request,
+//       attach_shelf::srv::GoToLocation::Response::SharedPtr response) {
+//     attach_to_shelf_ = msg->attach_shelf;
+//     shelf_gap_ = msg->complete;
+//   }
 
   void control_loop() {
     auto twist_msg = geometry_msgs::msg::Twist();
@@ -118,9 +118,6 @@ private:
     //               state_to_string(current_state_).c_str(), front_distance_);
     // }
 
-    if (!final_approach_) {
-      current_state_ = State::FINISHED;
-    }
 
     switch (current_state_) {
     case State::MOVING_FORWARD:
