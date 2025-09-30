@@ -35,7 +35,9 @@ def generate_launch_description():
 
     # Find package share directory for rviz config
     pkg_share = FindPackageShare('attach_shelf').find('attach_shelf')
-    rviz_config_file = os.path.join(pkg_share, 'rviz', 'warehouse_rb1.rviz')
+    # rviz_config_file = os.path.join(pkg_share, 'rviz', 'warehouse_rb1.rviz')
+    # rviz_config_file = os.path.join(pkg_share, 'rviz', 'testing_cart.rviz')
+    rviz_config_file = os.path.join(pkg_share, 'rviz', 'cart_topview.rviz')
 
     # RViz2 node
     rviz_node = Node(

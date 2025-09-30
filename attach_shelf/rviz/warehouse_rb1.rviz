@@ -55,8 +55,6 @@ Visualization Manager:
       Frame Timeout: 15
       Frames:
         All Enabled: false
-        cart_frame:
-          Value: true
         odom:
           Value: false
         robot_base_docking_contact_link:
@@ -86,25 +84,23 @@ Visualization Manager:
       Show Names: true
       Tree:
         odom:
-          {}
-        robot_base_footprint:
-          robot_base_link:
-            robot_evelator_base_link:
-              {}
-            robot_front_cover_link:
-              robot_base_docking_contact_link:
+          robot_base_footprint:
+            robot_base_link:
+              robot_evelator_base_link:
                 {}
-            robot_front_laser_base_link:
-              cart_frame:
+              robot_front_cover_link:
+                robot_base_docking_contact_link:
+                  {}
+              robot_front_laser_base_link:
                 {}
-            robot_omni_backwheel_link:
+              robot_omni_backwheel_link:
+                {}
+              robot_omni_front_leftwheel_link:
+                {}
+              robot_omni_front_rightwheel_link:
+                {}
+            robot_top_cover_link:
               {}
-            robot_omni_front_leftwheel_link:
-              {}
-            robot_omni_front_rightwheel_link:
-              {}
-          robot_top_cover_link:
-            {}
       Update Interval: 0
       Value: true
     - Alpha: 1
@@ -187,7 +183,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/ThirdPersonFollower
-      Distance: 1.5724871158599854
+      Distance: 2.474339008331299
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1

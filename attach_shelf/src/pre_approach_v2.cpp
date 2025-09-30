@@ -190,30 +190,6 @@ private:
                 target_yaw_ * 180.0 / M_PI);
   }
 
-  //   void handle_detect_wall(geometry_msgs::msg::Twist &twist_msg) {
-  //     // Stop for a brief moment before rotating
-  //     twist_msg.linear.x = 0.0;
-  //     twist_msg.angular.z = 0.0;
-
-  //     current_state_ = State::ROTATING;
-
-  //     // Set target yaw ( current position + desired rotation )
-  //     double target_rotation_rad =
-  //         degrees_to_rotate_ * M_PI / 180.0; // Convert to radians
-  //     target_yaw_ = current_yaw_ + target_rotation_rad;
-
-  //     // Normalize angle to +/- PI (Handle angle wrap-around or shortest
-  //     path) while (target_yaw_ > M_PI)
-  //       target_yaw_ -= 2.0 * M_PI;
-  //     while (target_yaw_ < -M_PI)
-  //       target_yaw_ += 2.0 * M_PI;
-
-  //     RCLCPP_INFO(this->get_logger(),
-  //                 "Starting rotation from %.2f to %.2f rad (%.1f to %.1f
-  //                 deg)", current_yaw_, target_yaw_, current_yaw_ * 180.0 /
-  //                 M_PI, target_yaw_ * 180.0 / M_PI);
-  //   }
-
   void handle_rotating(geometry_msgs::msg::Twist &twist_msg) {
     double angle_diff = target_yaw_ - current_yaw_;
 
@@ -297,30 +273,6 @@ private:
       current_state_ = State::FINISHED;
     }
   }
-
-  //   void handle_approach_shelf(
-  //       attach_shelf::srv::GoToLocation::Reqest &request,
-  //       const attach_shelf::srv::GoToLocation::Response::SharedPtr response)
-  //       {
-  //     request->attach_to_shelf = true;
-
-  //     // TODO : need to verify this how to handle response
-  //     using ServiceResponseFuture =
-  //         rclcpp::Client<attach_shelf::srv::GoToLocation>::SharedFuture;
-  //     auto response_received_callback = [this](ServiceResponseFuture future)
-  //     {
-  //       auto response = future.get();
-  //       RCLCPP_INFO(this->get_logger(), "attach_shelf completed : "
-  //                                           <<
-  //                                           std::boolalpha(response.complete));
-  //     };
-
-  //     approach_shelf_client_->async_send_request(request,
-  //                                                response_received_callback);
-
-  //     // TODO: Change state only if we recive response as complete
-  //     current_state_ = State::FINISHED;
-  //   }
 
   void handle_finished(geometry_msgs::msg::Twist &twist_msg) {
     // Complete stop
