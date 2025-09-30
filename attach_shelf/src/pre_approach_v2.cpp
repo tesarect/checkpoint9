@@ -1,4 +1,4 @@
-#include "attach_shelf/srv/go_to_location.hpp"
+#include "attach_shelf/srv/go_to_loading.hpp"
 #include "rclcpp/client.hpp"
 #include "rclcpp/subscription.hpp"
 #include "rclcpp/utilities.hpp"
@@ -11,6 +11,7 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
+#include <std_msgs/msg/string.hpp>
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
 
@@ -18,7 +19,7 @@ using namespace std::chrono_literals;
 
 class PreApproach : public rclcpp::Node {
 public:
-  PreApproach() : Node("pre_approach_node") {
+  PreApproach() : Node("pre_approach_v2_node") {
     // Declare and get parameters
     this->declare_parameter("obstacle", 0.3);
     this->declare_parameter("degrees", -90);
@@ -40,18 +41,20 @@ public:
     cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>(
         "/diffbot_base_controller/cmd_vel_unstamped", 10);
 
+    // approach_shelf_client_ =
+    //     this->create_client<attach_shelf::srv::GoToLocation>(
+    //         "/approach_shelf", 10,
+    //         std::bind(&PreApproach::approach_shelf_callback, this,
+    //                   std::placeholders::_1));
     approach_shelf_client_ =
-        this->create_client<attach_shelf::srv::GoToLocation>(
-            "/approach_shelf", 10,
-            std::bind(&PreApproach::approach_shelf_callback, this,
-                      std::placeholders::_1));
+        this->create_client<attach_shelf::srv::GoToLoading>("/approach_shelf");
 
     // Initialize state machine
     current_state_ = State::MOVING_FORWARD;
-
     front_distance_ = std::numeric_limits<double>::infinity();
     current_yaw_ = 0.0;
     target_yaw_ = 0.0;
+    service_called_ = false;
 
     // Control loop timer - runs the state machine
     control_timer_ = this->create_wall_timer(
@@ -66,20 +69,27 @@ public:
 
 private:
   // State machine states
-  enum class State { MOVING_FORWARD, STOP, ROTATING, APPROACH_SHELF, FINISHED };
+  enum class State {
+    MOVING_FORWARD,
+    STOPPING,
+    ROTATING,
+    CALLING_SERVICE,
+    WAITING_FOR_SERVICE,
+    FINISHED
+  };
 
   std::string state_to_string(State state) {
     switch (state) {
     case State::MOVING_FORWARD:
       return "MOVING_FORWARD";
-    case State::STOP:
-      return "STOP";
-    case State::DETECT_WALL:
-      return "DETECT_WALL";
+    case State::STOPPING:
+      return "STOPPING";
     case State::ROTATING:
       return "ROTATING";
-    case State::APPROACH_SHELF:
-      return "APPROACH_SHELF";
+    case State::CALLING_SERVICE:
+      return "CALLING_SERVICE";
+    case State::WAITING_FOR_SERVICE:
+      return "WAITING_FOR_SERVICE";
     case State::FINISHED:
       return "FINISHED";
     default:
@@ -112,20 +122,20 @@ private:
       handle_moving_forward(twist_msg);
       break;
 
-    case State::DETECT_WALL:
-      handle_detect_wall(twist_msg);
+    case State::STOPPING:
+      handle_stopping(twist_msg);
       break;
 
     case State::ROTATING:
       handle_rotating(twist_msg);
       break;
 
-    case State::STOP:
-      handle_stop(twist_msg);
+    case State::CALLING_SERVICE:
+      handle_calling_service(twist_msg);
       break;
 
-    case State::APPROACH_SHELF:
-      handle_approach_shelf();
+    case State::WAITING_FOR_SERVICE:
+      handle_waiting_for_service(twist_msg);
       break;
 
     case State::FINISHED:
@@ -145,7 +155,7 @@ private:
       twist_msg.linear.x = 0.0;
       twist_msg.angular.z = 0.0;
 
-      current_state_ = State::STOP;
+      current_state_ = State::STOPPING;
 
       RCLCPP_INFO(this->get_logger(),
                   "Obstacle detected at %.2f m. Stopping...", front_distance_);
@@ -157,102 +167,160 @@ private:
       // Keep moving forward at lower speed
       twist_msg.linear.x = 0.1;
       twist_msg.angular.z = 0.0;
-      // RCLCPP_INFO(this->get_logger(), "Slowing down . . .");
     }
   }
 
-  void handle_stop(geometry_msgs::msg::Twist &twist_msg) {
-    // Stop for a brief moment before rotating
-    twist_msg.linear.x = 0.0;
-    twist_msg.angular.z = 0.0;
-
-    current_state_ = State::STOP;
-  }
-
-  void handle_detect_wall(geometry_msgs::msg::Twist &twist_msg) {
-    // Stop for a brief moment before rotating
+  void handle_stopping(geometry_msgs::msg::Twist &twist_msg) {
     twist_msg.linear.x = 0.0;
     twist_msg.angular.z = 0.0;
 
     current_state_ = State::ROTATING;
 
-    // Set target yaw ( current position + desired rotation )
-    double target_rotation_rad =
-        degrees_to_rotate_ * M_PI / 180.0; // Convert to radians
+    // Calculate target yaw
+    double target_rotation_rad = degrees_to_rotate_ * M_PI / 180.0;
     target_yaw_ = current_yaw_ + target_rotation_rad;
 
-    // Normalize angle to +/- PI (Handle angle wrap-around or shortest path)
+    // Normalize angle to [-π, π]
     while (target_yaw_ > M_PI)
       target_yaw_ -= 2.0 * M_PI;
     while (target_yaw_ < -M_PI)
       target_yaw_ += 2.0 * M_PI;
 
-    RCLCPP_INFO(this->get_logger(),
-                "Starting rotation from %.2f to %.2f rad (%.1f to %.1f deg)",
-                current_yaw_, target_yaw_, current_yaw_ * 180.0 / M_PI,
+    RCLCPP_INFO(this->get_logger(), "Starting rotation to %.1f degrees",
                 target_yaw_ * 180.0 / M_PI);
   }
 
+  //   void handle_detect_wall(geometry_msgs::msg::Twist &twist_msg) {
+  //     // Stop for a brief moment before rotating
+  //     twist_msg.linear.x = 0.0;
+  //     twist_msg.angular.z = 0.0;
+
+  //     current_state_ = State::ROTATING;
+
+  //     // Set target yaw ( current position + desired rotation )
+  //     double target_rotation_rad =
+  //         degrees_to_rotate_ * M_PI / 180.0; // Convert to radians
+  //     target_yaw_ = current_yaw_ + target_rotation_rad;
+
+  //     // Normalize angle to +/- PI (Handle angle wrap-around or shortest
+  //     path) while (target_yaw_ > M_PI)
+  //       target_yaw_ -= 2.0 * M_PI;
+  //     while (target_yaw_ < -M_PI)
+  //       target_yaw_ += 2.0 * M_PI;
+
+  //     RCLCPP_INFO(this->get_logger(),
+  //                 "Starting rotation from %.2f to %.2f rad (%.1f to %.1f
+  //                 deg)", current_yaw_, target_yaw_, current_yaw_ * 180.0 /
+  //                 M_PI, target_yaw_ * 180.0 / M_PI);
+  //   }
+
   void handle_rotating(geometry_msgs::msg::Twist &twist_msg) {
-    // Calculate angle difference
     double angle_diff = target_yaw_ - current_yaw_;
 
-    // Normalize angle to +/- PI (Handle angle wrap-around or shortest path)
+    // Normalize angle
     while (angle_diff > M_PI)
       angle_diff -= 2.0 * M_PI;
     while (angle_diff < -M_PI)
       angle_diff += 2.0 * M_PI;
 
-    // Check for target (tolerance of 1 degrees)
-    if (std::abs(angle_diff) < 0.017) // 1 degrees in radians
+    if (std::abs(angle_diff) < 0.017) // 1 degrees of tolarance
     {
-      // Rotation complete
       twist_msg.linear.x = 0.0;
       twist_msg.angular.z = 0.0;
 
-      // Need to convert this block into ternary operator
       if (final_approach_) {
-        current_state_ = State::APPROACH_SHELF;
+        current_state_ = State::CALLING_SERVICE;
+        RCLCPP_INFO(this->get_logger(),
+                    "Rotation complete. Calling approach_shelf service...");
       } else {
         current_state_ = State::FINISHED;
+        RCLCPP_INFO(this->get_logger(),
+                    "Rotation complete. Final approach disabled.");
       }
 
       RCLCPP_INFO(this->get_logger(),
                   "Rotation completed. Final yaw: %.2f rad (%.1f deg)",
                   current_yaw_, current_yaw_ * 180.0 / M_PI);
     } else {
-      // Rotating
       twist_msg.linear.x = 0.0;
       if (std::abs(angle_diff) <= 0.2) {
-        // Slower angular velocity
         twist_msg.angular.z = (angle_diff > 0) ? 0.20 : -0.20; // ~11 deg/s
       } else {
-        // Faster angular velocity
         twist_msg.angular.z = (angle_diff > 0) ? 0.52 : -0.52; // ~30 deg/s
       }
     }
   }
 
-  void handle_approach_shelf(
-      attach_shelf::srv::GoToLocation::Reqest &request,
-      const attach_shelf::srv::GoToLocation::Response::SharedPtr response) {
-    request->attach_to_shelf = true;
+  void handle_calling_service(geometry_msgs::msg::Twist &twist_msg) {
+    twist_msg.linear.x = 0.0;
+    twist_msg.angular.z = 0.0;
 
-    // TODO : need to verify this how to handle response
-    using ServiceResponseFuture =
-        rclcpp::Client<attach_shelf::srv::GoToLocation>::SharedFuture;
-    auto response_received_callback = [this](ServiceResponseFuture future) {
-      auto response = future.get();
-      RCLCPP_INFO(this->get_logger(), "attach_shelf completed : "
-                                          << std::boolalpha(response.complete));
-    };
+    if (!service_called_) {
+      // Wait for service to be available
+      if (!approach_shelf_client_->wait_for_service(5s)) {
+        RCLCPP_WARN(this->get_logger(),
+                    "Waiting for /approach_shelf service...");
+        return;
+      }
 
-    approach_shelf_client_->async_send_request(request,
-                                               response_received_callback);
+      // Create request
+      auto request =
+          std::make_shared<attach_shelf::srv::GoToLoading::Request>();
+      request->attach_to_shelf = final_approach_;
 
-    // TODO: Change state afte we recive response as complete
-    current_state_ = State::FINISHED;
+      // Send async request
+      auto future = approach_shelf_client_->async_send_request(request);
+
+      // Store future for later
+      service_future_ = future.future.share();
+      service_called_ = true;
+      current_state_ = State::WAITING_FOR_SERVICE;
+
+      RCLCPP_INFO(this->get_logger(),
+                  "Service request sent with attach_to_shelf = %s",
+                  final_approach_ ? "true" : "false");
+    }
   }
+
+  void handle_waiting_for_service(geometry_msgs::msg::Twist &twist_msg) {
+    twist_msg.linear.x = 0.0;
+    twist_msg.angular.z = 0.0;
+
+    // Check if service response is ready
+    if (service_future_.wait_for(std::chrono::milliseconds(0)) ==
+        std::future_status::ready) {
+      auto response = service_future_.get();
+
+      RCLCPP_INFO(this->get_logger(), "Service response received: complete=%s",
+                  response->complete ? "true" : "false");
+
+      current_state_ = State::FINISHED;
+    }
+  }
+
+  //   void handle_approach_shelf(
+  //       attach_shelf::srv::GoToLocation::Reqest &request,
+  //       const attach_shelf::srv::GoToLocation::Response::SharedPtr response)
+  //       {
+  //     request->attach_to_shelf = true;
+
+  //     // TODO : need to verify this how to handle response
+  //     using ServiceResponseFuture =
+  //         rclcpp::Client<attach_shelf::srv::GoToLocation>::SharedFuture;
+  //     auto response_received_callback = [this](ServiceResponseFuture future)
+  //     {
+  //       auto response = future.get();
+  //       RCLCPP_INFO(this->get_logger(), "attach_shelf completed : "
+  //                                           <<
+  //                                           std::boolalpha(response.complete));
+  //     };
+
+  //     approach_shelf_client_->async_send_request(request,
+  //                                                response_received_callback);
+
+  //     // TODO: Change state only if we recive response as complete
+  //     current_state_ = State::FINISHED;
+  //   }
 
   void handle_finished(geometry_msgs::msg::Twist &twist_msg) {
     // Complete stop
@@ -277,21 +345,23 @@ private:
 
   double obstacle_distance_;
   int degrees_to_rotate_;
+  bool final_approach_;
   State current_state_;
   double front_distance_;
   double current_yaw_;
   double target_yaw_;
   //   bool attach_to_shelf_;
-  bool shelf_gap_;
+  bool service_called_;
 
+  rclcpp::Client<attach_shelf::srv::GoToLoading>::SharedFuture service_future_;
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr
       scan_subscription_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
-  rclcpp::Client<attach_shelf::srv::GoToLocation>::SharedPtr
+  rclcpp::Client<attach_shelf::srv::GoToLoading>::SharedPtr
       approach_shelf_client_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::TimerBase::SharedPtr control_timer_;
-}
+};
 
 int main(int argc, char *argv[]) {
   rclcpp::init(argc, argv);
