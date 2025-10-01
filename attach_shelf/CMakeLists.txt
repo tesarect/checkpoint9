@@ -61,26 +61,15 @@ ament_target_dependencies(approach_service_server
 	tf2_geometry_msgs )
 
 # Link the custom service to the executables
-# rosidl_target_interfaces(pre_approach_v2 ${PROJECT_NAME} "rosidl_typesupport_cpp")
-# rosidl_target_interfaces(approach_service_server ${PROJECT_NAME} "rosidl_typesupport_cpp")
 rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
 target_link_libraries(pre_approach_v2 "${cpp_typesupport_target}")
 target_link_libraries(approach_service_server "${cpp_typesupport_target}")
 
-# ----------- for testing ------------
-add_executable(laser_window src/laser_window.cpp)
-ament_target_dependencies(laser_window rclcpp sensor_msgs std_msgs)
-
-add_executable(laser_window_midpoint src/laser_window_midpoint.cpp)
-ament_target_dependencies(laser_window_midpoint rclcpp sensor_msgs std_msgs geometry_msgs tf2 tf2_ros tf2_geometry_msgs)
-#-------------------------------------
 
 install(TARGETS
    pre_approach
    pre_approach_v2
    approach_service_server
-   laser_window
-   laser_window_midpoint
    DESTINATION lib/${PROJECT_NAME}
  )
 
