@@ -41,11 +41,6 @@ public:
     cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>(
         "/diffbot_base_controller/cmd_vel_unstamped", 10);
 
-    // approach_shelf_client_ =
-    //     this->create_client<attach_shelf::srv::GoToLocation>(
-    //         "/approach_shelf", 10,
-    //         std::bind(&PreApproach::approach_shelf_callback, this,
-    //                   std::placeholders::_1));
     approach_shelf_client_ =
         this->create_client<attach_shelf::srv::GoToLoading>("/approach_shelf");
 
@@ -56,7 +51,7 @@ public:
     target_yaw_ = 0.0;
     service_called_ = false;
 
-    // Control loop timer - runs the state machine
+    // Control loop timer - state machine
     control_timer_ = this->create_wall_timer(
         100ms, std::bind(&PreApproach::control_loop, this));
 
@@ -302,7 +297,6 @@ private:
   double front_distance_;
   double current_yaw_;
   double target_yaw_;
-  //   bool attach_to_shelf_;
   bool service_called_;
 
   rclcpp::Client<attach_shelf::srv::GoToLoading>::SharedFuture service_future_;

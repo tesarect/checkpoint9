@@ -63,10 +63,6 @@ public:
     current_yaw_ = 0.0;
     front_distance_ = std::numeric_limits<double>::infinity();
 
-    // // TODO : Do i need to create wall timer. i mean do i need control loop
-    // here timer_ = this->create_wall_timer(
-    //     100ms, std::bind(&ApproachServiceServer::control_loop, this));
-
     RCLCPP_INFO(this->get_logger(),
                 "Approach Shelf service Started @ `/approach_shelf`");
   }
@@ -83,17 +79,12 @@ private:
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
 
-  // rclcpp::Subscription<geometry_msgs::msg::PointStamped>::SharedPtr
-  // goal_sub_;  xxxxxxxxxxxxxxxxxx
-  // rclcpp::TimerBase::SharedPtr timer_;   xxxxxxxxxxxxxxxxxxxxxxx
-
   // Parameters
   const float intensities_threshold_ = 7000.0f;
   bool cartframe_broadcasted_;
   double current_yaw_;
   double front_distance_;
   sensor_msgs::msg::LaserScan::SharedPtr latest_scan_;
-  //   bool carts_tf_initiated = false;
 
   void laser_callback(const sensor_msgs::msg::LaserScan::SharedPtr msg) {
     // Store latest scan
@@ -249,7 +240,7 @@ private:
     point_in_laser.point.y = mid_y;
     point_in_laser.point.z = 0.0;
 
-    // Transform to global frame (e.g., "odom" or "map")
+    // Transform to global frame ("odom")
     geometry_msgs::msg::PointStamped point_in_odom;
     try {
       point_in_odom = tf_buffer_->transform(point_in_laser, "odom",
@@ -274,14 +265,6 @@ private:
 
     cart_static_tf_broadcaster_->sendTransform(tf_msg);
 
-    // RCLCPP_INFO(this->get_logger(), "Transform laser->odom: x=%.2f, y=%.2f",
-    //             laser_to_odom.transform.translation.x,
-    //             laser_to_odom.transform.translation.y);
-    RCLCPP_INFO(this->get_logger(), "Point before transform: (%.2f, %.2f)",
-                mid_x, mid_y);
-    RCLCPP_INFO(this->get_logger(), "Point after transform: (%.2f, %.2f)",
-                point_in_odom.point.x, point_in_odom.point.y);
-
     RCLCPP_INFO(this->get_logger(),
                 "Broadcasted cart_frame at (%.2f, %.2f) in odom frame (was "
                 "(%.2f, %.2f) in laser frame)",
@@ -293,9 +276,7 @@ private:
   bool perform_final_approach() {
     RCLCPP_INFO(this->get_logger(), "Starting final approach to shelf");
 
-    // std::string robot_frame = "robot_front_laser_base_link"; // The laser
-    // frame
-    std::string robot_frame = "robot_base_link"; // The laser frame
+    std::string robot_frame = "robot_base_link";
     std::string target_frame = "cart_frame";
 
     geometry_msgs::msg::TransformStamped transform_stamped;
@@ -340,11 +321,10 @@ private:
 
     auto twist_msg = geometry_msgs::msg::Twist();
 
-    // First, rotate to face the target (if needed)
-    if (std::abs(angle_to_target) > 0.05) { // More than ~3 degrees
+    // Rotate to face the target (if needed)
+    if (std::abs(angle_to_target) > 0.05) { // > ~3 degrees
       RCLCPP_INFO(this->get_logger(), "Rotating to face cart_frame...");
 
-      //   auto twist_msg = geometry_msgs::msg::Twist();
       twist_msg.linear.x = 0.0;
       twist_msg.angular.z = (angle_to_target > 0) ? 0.3 : -0.3;
 
@@ -356,19 +336,13 @@ private:
         cmd_vel_publisher_->publish(twist_msg);
         rclcpp::sleep_for(std::chrono::milliseconds(50));
       }
-
-      // Stop rotation
-      twist_msg.angular.z = 0.0;
-      cmd_vel_publisher_->publish(twist_msg);
-      rclcpp::sleep_for(std::chrono::milliseconds(200));
     }
 
     // Move forward to cart_frame position
     RCLCPP_INFO(this->get_logger(), "Moving forward to cart_frame (%.2f m)...",
                 distance_to_target);
 
-    // auto twist_msg = geometry_msgs::msg::Twist();
-    twist_msg.linear.x = 0.3; // 0.2 m/s
+    twist_msg.linear.x = 0.3;
     twist_msg.angular.z = 0.0;
 
     // Move for calculated time to reach cart_frame
@@ -377,26 +351,19 @@ private:
 
     while ((this->now() - start_time).seconds() < move_time) {
       cmd_vel_publisher_->publish(twist_msg);
-      rclcpp::sleep_for(std::chrono::milliseconds(50));
     }
-
-    // Stop
-    twist_msg.linear.x = 0.0;
-    cmd_vel_publisher_->publish(twist_msg);
-    rclcpp::sleep_for(std::chrono::milliseconds(500));
 
     RCLCPP_INFO(this->get_logger(), "Reached cart_frame position");
 
     // Move forward additional 30cm to go under shelf
     RCLCPP_INFO(this->get_logger(), "Moving 30cm forward to go under shelf...");
 
-    twist_msg.linear.x = 0.2;
+    twist_msg.linear.x = 0.3;
     start_time = this->now();
 
     while ((this->now() - start_time).seconds() < 1.5) {
       // 0.2 m/s * 1.5s = 0.3m
       cmd_vel_publisher_->publish(twist_msg);
-      rclcpp::sleep_for(std::chrono::milliseconds(50));
     }
 
     // Final stop
