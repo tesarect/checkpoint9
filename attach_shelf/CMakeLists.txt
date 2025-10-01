@@ -15,6 +15,8 @@ find_package(nav_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
@@ -28,11 +30,57 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 endif()
 
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "srv/GoToLoading.srv"
+)
+
 add_executable(pre_approach src/pre_approach.cpp)
-ament_target_dependencies(pre_approach rclcpp sensor_msgs geometry_msgs nav_msgs tf2 tf2_ros tf2_geometry_msgs)
+ament_target_dependencies(pre_approach rclcpp sensor_msgs geometry_msgs nav_msgs tf2 tf2_ros tf2_geometry_msgs )
+
+add_executable(pre_approach_v2 src/pre_approach_v2.cpp)
+ament_target_dependencies(
+	pre_approach_v2 
+	rclcpp 
+	std_msgs
+	sensor_msgs 
+	geometry_msgs 
+	nav_msgs 
+	tf2 
+	tf2_ros 
+	tf2_geometry_msgs )
+
+add_executable(approach_service_server src/approach_service_server.cpp)
+ament_target_dependencies(approach_service_server 
+	rclcpp 
+	sensor_msgs 
+	geometry_msgs 
+	nav_msgs 
+	std_msgs 
+	tf2 
+	tf2_ros
+	tf2_geometry_msgs )
+
+# Link the custom service to the executables
+# rosidl_target_interfaces(pre_approach_v2 ${PROJECT_NAME} "rosidl_typesupport_cpp")
+# rosidl_target_interfaces(approach_service_server ${PROJECT_NAME} "rosidl_typesupport_cpp")
+rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
+target_link_libraries(pre_approach_v2 "${cpp_typesupport_target}")
+target_link_libraries(approach_service_server "${cpp_typesupport_target}")
+
+# ----------- for testing ------------
+add_executable(laser_window src/laser_window.cpp)
+ament_target_dependencies(laser_window rclcpp sensor_msgs std_msgs)
+
+add_executable(laser_window_midpoint src/laser_window_midpoint.cpp)
+ament_target_dependencies(laser_window_midpoint rclcpp sensor_msgs std_msgs geometry_msgs tf2 tf2_ros tf2_geometry_msgs)
+#-------------------------------------
 
 install(TARGETS
    pre_approach
+   pre_approach_v2
+   approach_service_server
+   laser_window
+   laser_window_midpoint
    DESTINATION lib/${PROJECT_NAME}
  )
 
