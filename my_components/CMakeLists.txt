@@ -57,9 +57,41 @@ ament_target_dependencies(pre_approach_component
 rclcpp_components_register_nodes(pre_approach_component "my_components::PreApproach")
 set(node_plugins "${node_plugins}my_components::PreApproach;$<TARGET_FILE:pre_approach>\n")
 
+add_library(attach_server SHARED src/attach_server.cpp)
+target_compile_definitions(attach_server PRIVATE "COMPOSITION_BUILDING_DLL")
+ament_target_dependencies(attach_server
+  "rclcpp"
+  "rclcpp_components"
+  "geometry_msgs"
+  "std_msgs"
+  "sensor_msgs" 
+  "nav_msgs" 
+  "tf2" 
+  "tf2_ros" 
+  "tf2_geometry_msgs" )
+rclcpp_components_register_nodes(pre_approach_component "my_components::AttachServer")
+set(node_plugins "${node_plugins}my_components::AttachServer;$<TARGET_FILE:attach_server>\n")
+
+add_library(attach_client SHARED src/attach_client.cpp)
+target_compile_definitions(attach_server PRIVATE "COMPOSITION_BUILDING_DLL")
+ament_target_dependencies(attach_server
+  "rclcpp"
+  "rclcpp_components"
+  "geometry_msgs"
+  "std_msgs"
+  "sensor_msgs" 
+  "nav_msgs" 
+  "tf2" 
+  "tf2_ros" 
+  "tf2_geometry_msgs" )
+rclcpp_components_register_nodes(pre_approach_component "my_components::AttachClient")
+set(node_plugins "${node_plugins}my_components::AttachClient;$<TARGET_FILE:attach_client>\n")
+
 
 install(TARGETS
   pre_approach_component
+  attach_server
+  attach_client
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)

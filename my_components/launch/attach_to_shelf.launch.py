@@ -1,41 +1,33 @@
 from launch import LaunchDescription
-from launch_ros.actions import Node
-from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node, ComposableNodeContainer
+from launch_ros.descriptions import ComposableNode
 from launch_ros.substitutions import FindPackageShare
-from launch.actions import IncludeLaunchDescription
-from launch.launch_description_sources import PythonLaunchDescriptionSource
-import os
+from os.path import join as pthJoin
 
 
 def generate_launch_description():
-    # Declare launch arguments
-    obstacle_arg = DeclareLaunchArgument(
-        'obstacle',
-        default_value='0.3',
-        description='Distance to obstacle in meters'
+    """Generate launch description with multiple components."""
+    container = ComposableNodeContainer(
+            name='my_container',
+            namespace='',
+            package='rclcpp_components',
+            executable='component_container',
+            composable_node_descriptions=[
+                ComposableNode(
+                    package='my_components',
+                    plugin='my_components::ApproachServer',
+                    name='attach_server'),
+                ComposableNode(
+                    package='my_components',
+                    plugin='my_components::ApproachClient',
+                    name='attach_client'),
+            ],
+            output='screen',
     )
-    
-    degrees_arg = DeclareLaunchArgument(
-        'degrees',
-        default_value='-90',
-        description='Degrees to rotate after stopping'
-    )
-    
-    final_approach_arg = DeclareLaunchArgument(
-        'final_approach',
-        default_value='false',
-        description='Whether to perform final approach and attach to shelf'
-    )
-
-    # Get launch argument values
-    obstacle = LaunchConfiguration('obstacle')
-    degrees = LaunchConfiguration('degrees')
-    final_approach = LaunchConfiguration('final_approach')
 
     # Find package share directory for rviz config
-    pkg_share = FindPackageShare('attach_shelf').find('attach_shelf')
-    rviz_config_file = os.path.join(pkg_share, 'rviz', 'warehouse_rb1.rviz')
+    pkg_share = FindPackageShare('my_components').find('my_components')
+    rviz_config_file = pthJoin(pkg_share, 'rviz', 'warehouse_rb1.rviz')
 
     # RViz2 node
     rviz_node = Node(
@@ -46,36 +38,7 @@ def generate_launch_description():
         output='screen'
     )
 
-    # Approach service server node
-    approach_service_server_node = Node(
-        package='attach_shelf',
-        executable='approach_service_server',
-        name='approach_service_server',
-        output='screen'
-    )
-
-    # Pre-approach V2 node (starts after 5 second delay)
-    pre_approach_v2_node = Node(
-        package='attach_shelf',
-        executable='pre_approach_v2',
-        name='pre_approach_v2_node',
-        output='screen',
-        parameters=[{
-            'obstacle': obstacle,
-            'degrees': degrees,
-            'final_approach': final_approach
-        }],
-        prefix='bash -c \'sleep 3; $0 $@\''
-    )
-
     return LaunchDescription([
-        # Declare arguments
-        obstacle_arg,
-        degrees_arg,
-        final_approach_arg,
-        
-        # Launch nodes
-        rviz_node,
-        approach_service_server_node,
-        pre_approach_v2_node
+        container,
+        rviz_node
     ])

@@ -60,6 +60,8 @@ std::string PreApproach::state_to_string(State state) {
     return "STOPPING";
   case State::ROTATING:
     return "ROTATING";
+  case State::WAITING_FOR_SERVICE:
+    return "WAITING_FOR_SERVICE";
   case State::FINISHED:
     return "FINISHED";
   default:
@@ -105,6 +107,10 @@ void PreApproach::control_loop() {
 
   case State::ROTATING:
     handle_rotating(twist_msg);
+    break;
+
+  case State::WAITING_FOR_SERVICE:
+    handle_waiting_for_service(twist_msg);
     break;
 
   case State::FINISHED:
@@ -182,7 +188,7 @@ void PreApproach::handle_rotating(geometry_msgs::msg::Twist &twist_msg) {
     twist_msg.linear.x = 0.0;
     twist_msg.angular.z = 0.0;
 
-    current_state_ = State::FINISHED;
+    current_state_ = State::WAITING_FOR_SERVICE;
     RCLCPP_INFO(this->get_logger(),
                 "Rotation completed. Final yaw: %.2f rad (%.1f deg)",
                 current_yaw_, current_yaw_ * 180.0 / M_PI);
@@ -196,6 +202,28 @@ void PreApproach::handle_rotating(geometry_msgs::msg::Twist &twist_msg) {
       // Faster angular velocity
       twist_msg.angular.z = (angle_diff > 0) ? 0.52 : -0.52; // ~30 deg/s
     }
+  }
+}
+
+bool PreApproach::service_exists(rclcpp::Node::SharedPtr node,
+                                 const std::string &service_name) {
+  auto service_map = node->get_service_names_and_types();
+  return service_map.find(service_name) != service_map.end();
+}
+
+void PreApproach::handle_waiting_for_service(
+    geometry_msgs::msg::Twist &twist_msg) {
+  twist_msg.linear.x = 0.0;
+  twist_msg.angular.z = 0.0;
+
+  if (!service_exists(this->shared_from_this(), "/approach_shelf")) {
+    RCLCPP_INFO(
+        this->get_logger(),
+        "Service `/approach_shelf` not running. Preparing for shutdown");
+    current_state_ = State::FINISHED;
+  } else {
+    // wait for 20 seconds to complete the client and server to complete
+    rclcpp::sleep_for(20s);
   }
 }
 
