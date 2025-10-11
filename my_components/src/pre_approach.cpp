@@ -94,11 +94,11 @@ void PreApproach::control_loop() {
   auto twist_msg = geometry_msgs::msg::Twist();
 
   // Just printing status once in a while - need to remove later
-  static int loop_count = 0;
-  if (loop_count++ % 10 == 0) {
-    RCLCPP_INFO(this->get_logger(), "State: %s, Front distance: %.2f m",
-                state_to_string(current_state_).c_str(), front_distance_);
-  }
+//   static int loop_count = 0;
+//   if (loop_count++ % 10 == 0) {
+//     RCLCPP_INFO(this->get_logger(), "State: %s, Front distance: %.2f m",
+//                 state_to_string(current_state_).c_str(), front_distance_);
+//   }
 
   switch (current_state_) {
   case State::MOVING_FORWARD:
