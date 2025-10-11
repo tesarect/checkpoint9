@@ -26,36 +26,28 @@
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <sstream>
 #include <std_msgs/msg/string.hpp>
-// #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include <tf2_ros/static_transform_broadcaster.h>
 #include <type_traits>
 #include <vector>
 
-using Empty = std_srvs::srv::Empty;
+// using Empty = std_srvs::srv::Empty;
 using std::placeholders::_1;
 using std::placeholders::_2;
 
 namespace my_components {
 
-AttachServer::AttachServer(const rclcpp::NodeOptions &options,
-                           std::shared_ptr<double> current_yaw,
-                           std::shared_ptr<std::mutex> mtx)
-    : Node("attach_server_node", options), current_yaw_(current_yaw),
-      mtx_(mtx) {
+AttachServer::AttachServer(
+    const rclcpp::NodeOptions &options,
+    std::shared_ptr<sensor_msgs::msg::LaserScan> latest_scan,
+    std::shared_ptr<std::mutex> scan_mtx)
+    : Node("attach_server_node", options), latest_scan_(latest_scan),
+      scan_mtx_(scan_mtx) {
 
   approach_shelf_service_ =
-      this->create_service<attach_shelf::srv::GoToLoading>(
+      this->create_service<my_components::srv::GoToLoading>(
           "/approach_shelf",
-          std::bind(&ApproachServiceServer::handle_approach_shelf, this, _1,
-                    _2));
-
-  laser_sub_ = this->create_subscription<sensor_msgs::msg::LaserScan>(
-      "/scan", 10, std::bind(&ApproachServiceServer::laser_callback, this, _1));
-
-  //   odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
-  //       "/diffbot_base_controller/odom", 10,
-  //       std::bind(&ApproachServiceServer::odom_callback, this,
-  //                 std::placeholders::_1));
+          std::bind(&AttachServer::handle_approach_shelf, this, _1, _2));
 
   cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>(
       "/diffbot_base_controller/cmd_vel_unstamped", 10);
@@ -67,56 +59,23 @@ AttachServer::AttachServer(const rclcpp::NodeOptions &options,
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
 
   cartframe_broadcasted_ = false;
-
-  //   current_yaw_ = 0.0; Since we are defining this in the manual_composition
-  //   using `make_shared`, need to check if this works without this line
-  // ---------------------------------------------
-  //   to use this shared variable we need to use this way.
-  // std::lock_guard<std::mutex> lock(*mtx_);
-  // RCLCPP_INFO(this->get_logger(), "Current Yaw: %f", *current_yaw_);
-  // -------------------------- or --------------------------
-  // std::lock_guard<std::mutex> lock(*mtx_);
-  // yaw_copy = *current_yaw_;
-  // RCLCPP_INFO(this->get_logger(), "Current Yaw: %f", yaw_copy);
-
+  intensities_threshold_ = 7000.0f;
   front_distance_ = std::numeric_limits<double>::infinity();
 
   RCLCPP_INFO(this->get_logger(),
               "Approach Shelf service Started @ `/approach_shelf`");
 }
 
-void AttachServer::laser_callback(
-    const sensor_msgs::msg::LaserScan::SharedPtr msg) {
-  // Store latest scan
-  latest_scan_ = msg;
-
-  // Update front distance
-  int front_index = msg->ranges.size() / 2;
-  front_distance_ = msg->ranges[front_index];
-}
-
-// void AttachServer::odom_callback(const nav_msgs::msg::Odometry::SharedPtr
-// msg) {
-//   // Convert quaternion to yaw angle
-//   tf2::Quaternion q(msg->pose.pose.orientation.x,
-//   msg->pose.pose.orientation.y,
-//                     msg->pose.pose.orientation.z,
-//                     msg->pose.pose.orientation.w);
-
-//   tf2::Matrix3x3 m(q);
-//   double roll, pitch;
-//   m.getRPY(roll, pitch, current_yaw_);
-// }
-
 void AttachServer::handle_approach_shelf(
-    const std::shared_ptr<attach_shelf::srv::GoToLoading::Request> request,
-    std::shared_ptr<attach_shelf::srv::GoToLoading::Response> response) {
+    const std::shared_ptr<my_components::srv::GoToLoading::Request> request,
+    std::shared_ptr<my_components::srv::GoToLoading::Response> response) {
 
   RCLCPP_INFO(this->get_logger(),
               "Approach shelf service called. attach_to_shelf: %s",
               request->attach_to_shelf ? "true" : "false");
 
   // Check if we have laser scan data
+  std::lock_guard<std::mutex> lock(*scan_mtx_);
   if (!latest_scan_) {
     RCLCPP_WARN(this->get_logger(), "No laser scan data available yet");
     response->complete = false;
@@ -148,6 +107,7 @@ void AttachServer::handle_approach_shelf(
 }
 
 bool AttachServer::detect_and_broadcast_cart_frame() {
+  std::lock_guard<std::mutex> lock(*scan_mtx_);
   const std::vector<float> &intensity_data = latest_scan_->intensities;
   const std::vector<float> &ranges = latest_scan_->ranges;
 
@@ -351,6 +311,7 @@ bool AttachServer::perform_final_approach() {
 
   while ((this->now() - start_time).seconds() < move_time) {
     cmd_vel_publisher_->publish(twist_msg);
+    // rclcpp::sleep_for(std::chrono::milliseconds(50));
   }
 
   RCLCPP_INFO(this->get_logger(), "Reached cart_frame position");
@@ -364,6 +325,7 @@ bool AttachServer::perform_final_approach() {
   while ((this->now() - start_time).seconds() < 1.5) {
     // 0.2 m/s * 1.5s = 0.3m
     cmd_vel_publisher_->publish(twist_msg);
+    // rclcpp::sleep_for(std::chrono::milliseconds(50));
   }
 
   // Final stop
@@ -390,6 +352,6 @@ bool AttachServer::perform_final_approach() {
 
 } // namespace my_components
 
-#include "rclcpp_components/register_node_macro.hpp"
+// #include "rclcpp_components/register_node_macro.hpp"
 
-RCLCPP_COMPONENTS_REGISTER_NODE(my_components::AttachServer)
+// RCLCPP_COMPONENTS_REGISTER_NODE(my_components::AttachServer)

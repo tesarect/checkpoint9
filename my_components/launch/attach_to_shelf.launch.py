@@ -2,6 +2,8 @@ from launch import LaunchDescription
 from launch_ros.actions import Node, ComposableNodeContainer
 from launch_ros.descriptions import ComposableNode
 from launch_ros.substitutions import FindPackageShare
+from launch.actions import ExecuteProcess
+from ament_index_python.packages import get_package_share_directory
 from os.path import join as pthJoin
 
 
@@ -15,13 +17,10 @@ def generate_launch_description():
             composable_node_descriptions=[
                 ComposableNode(
                     package='my_components',
-                    plugin='my_components::ApproachServer',
-                    name='attach_server'),
-                ComposableNode(
-                    package='my_components',
-                    plugin='my_components::ApproachClient',
-                    name='attach_client'),
+                    plugin='my_components::PreApproach',
+                    name='pre_approach'),
             ],
+            emulate_tty=True,
             output='screen',
     )
 
@@ -38,7 +37,17 @@ def generate_launch_description():
         output='screen'
     )
 
+    # Manual composition (AttachServer, LaserScan & OdomSubscriber)
+    manual_composition_node = Node(
+        package='my_components',
+        executable='manual_composition',
+        name='manual_composition',
+        emulate_tty=True,
+        output='screen'
+    )
+
     return LaunchDescription([
         container,
+        manual_composition_node,
         rviz_node
     ])

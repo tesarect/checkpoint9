@@ -1,8 +1,11 @@
 #include <memory>
+#include <mutex>
 
 #include "my_components/attach_server.hpp"
+#include "my_components/laser_scan.hpp"
 #include "my_components/read_odom.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "sensor_msgs/msg/laser_scan.hpp"
 
 int main(int argc, char *argv[]) {
   // Force flush of the stdout buffer.
@@ -13,17 +16,23 @@ int main(int argc, char *argv[]) {
   rclcpp::executors::SingleThreadedExecutor exec;
   rclcpp::NodeOptions options;
 
-  // Add some nodes to the executor which provide work for the executor during
-  // its "spin" function. An example of available work is executing a
-  // subscription callback, or a timer callback.
-  auto attachserver = std::make_shared<my_components::AttachServer>(options);
-  auto readodom = std::make_shared<my_components::OdomSubscriber>(options);
+  auto current_yaw = std::make_shared<double>(0.0);
+  auto yaw_mutex = std::make_shared<std::mutex>();
 
-  exec.add_node(attachserver);
+  auto latest_scan = std::make_shared<sensor_msgs::msg::LaserScan>();
+  auto scan_mutex = std::make_shared<std::mutex>();
+
+  auto readodom = std::make_shared<my_components::OdomSubscriber>(
+      options, current_yaw, yaw_mutex);
+  auto laserscan = std::make_shared<my_components::LaserScan>(
+      options, latest_scan, scan_mutex);
+  auto attachserver = std::make_shared<my_components::AttachServer>(
+      options, latest_scan, scan_mutex);
+
   exec.add_node(readodom);
+  exec.add_node(laserscan);
+  exec.add_node(attachserver);
 
-  // spin will block until work comes in, execute work as it becomes available,
-  // and keep blocking. It will only be interrupted by Ctrl-C.
   exec.spin();
 
   rclcpp::shutdown();

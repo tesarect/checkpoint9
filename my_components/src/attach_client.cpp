@@ -1,64 +1,33 @@
 #include "my_components/attach_client.hpp"
-#include "geometry_msgs/msg/point_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
-#include "memory"
 #include "my_components/srv/go_to_loading.hpp"
-#include "nav_msgs/msg/odometry.hpp"
-#include "rclcpp/node.hpp"
-#include "rclcpp/node_options.hpp"
-#include "rclcpp/publisher.hpp"
-#include "rclcpp/service.hpp"
-#include "rclcpp/subscription.hpp"
-#include "sensor_msgs/msg/detail/laser_scan__struct.hpp"
-#include "tf2_ros/buffer.h"
-#include "tf2_ros/transform_listener.h"
-#include <algorithm>
+#include "rclcpp/rclcpp.hpp"
 #include <chrono>
-#include <cmath>
-#include <cstddef>
-#include <geometry_msgs/msg/transform_stamped.hpp>
-#include <ios>
-#include <iterator>
-#include <memory>
-#include <rclcpp/rclcpp.hpp>
-#include <sensor_msgs/msg/laser_scan.hpp>
-#include <sstream>
-#include <std_msgs/msg/string.hpp>
-#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
-// #include <tf2_ros/static_transform_broadcaster.h>
-#include "tf2_ros/transform_listener.h"
-#include <type_traits>
-#include <vector>
 
-using Empty = std_srvs::srv::Empty;
-using std::placeholders::_1;
-using std::placeholders::_2;
+// using std::placeholders::_1;
+// using std::placeholders::_2;
 
-using namespace std::chrono_literals;
+// using namespace std::chrono_literals;
 
 namespace my_components {
 
-ApproachClient::ApproachClient(const rclcpp::NodeOptions &options)
-    : Node("attach_client_node") {
+AttachClient::AttachClient(const rclcpp::NodeOptions &options)
+    : Node("attach_client_node", options) {
   approach_shelf_client_ =
-      this->create_client<attach_shelf::srv::GoToLoading>("/approach_shelf");
-
-  tf_buffer_ = std::make_shared<tf2_ros::Buffer>(this->get_clock());
-  tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
+      this->create_client<my_components::srv::GoToLoading>("/approach_shelf");
 
   // Initialize state machine
-  current_state_ = State::CALLING_SERVICE;
+  current_state_ = State::WAITING_FOR_SERVICE;
   service_called_ = false;
   final_approach_ = true;
 
   // Control loop timer - state machine
-  control_timer_ = this->create_wall_timer(
-      100ms, std::bind(&PreApproach::control_loop, this));
-
-  //   timer_ = create_wall_timer(2s, std::bind(&Client::on_timer, this));
+  control_timer_ =
+      this->create_wall_timer(std::chrono::milliseconds(100),
+                              std::bind(&AttachClient::control_loop, this));
 }
 
-std::string ApproachClient::state_to_string(State state) {
+std::string AttachClient::state_to_string(State state) {
   switch (state) {
   case State::CALLING_SERVICE:
     return "CALLING_SERVICE";
@@ -71,47 +40,41 @@ std::string ApproachClient::state_to_string(State state) {
   }
 }
 
-void ApproachClient::control_loop() {
-  auto twist_msg = geometry_msgs::msg::Twist();
-
+void AttachClient::control_loop() {
   switch (current_state_) {
   case State::WAITING_FOR_SERVICE:
-    handle_waiting_for_service(twist_msg);
+    handle_waiting_for_service();
     break;
 
   case State::CALLING_SERVICE:
-    handle_calling_service(twist_msg);
+    handle_calling_service();
     break;
 
   case State::FINISHED:
-    handle_finished(twist_msg);
+    handle_finished();
     break;
   }
-
-  cmd_vel_publisher_->publish(twist_msg);
 }
 
-void ApproachClient::handle_calling_service(
-    geometry_msgs::msg::Twist &twist_msg) {
-  twist_msg.linear.x = 0.0;
-  twist_msg.angular.z = 0.0;
+void AttachClient::handle_calling_service() {
 
   if (!service_called_) {
     // Wait for service to be available
-    if (!approach_shelf_client_->wait_for_service(15s)) {
+    if (!approach_shelf_client_->wait_for_service(std::chrono::seconds(15))) {
       RCLCPP_WARN(this->get_logger(), "Waiting for /approach_shelf service...");
       return;
     }
 
     // Create request
-    auto request = std::make_shared<attach_shelf::srv::GoToLoading::Request>();
+    auto request = std::make_shared<my_components::srv::GoToLoading::Request>();
     request->attach_to_shelf = final_approach_;
 
     // Send async request
     auto future = approach_shelf_client_->async_send_request(request);
 
     // Store future for later
-    service_future_ = future.future.share();
+    // service_future_ = future.future.share();
+    service_future_ = future;
     service_called_ = true;
     current_state_ = State::WAITING_FOR_SERVICE;
 
@@ -121,20 +84,23 @@ void ApproachClient::handle_calling_service(
   }
 }
 
-void ApproachClient::handle_waiting_for_service(
-    geometry_msgs::msg::Twist &twist_msg) {
-  twist_msg.linear.x = 0.0;
-  twist_msg.angular.z = 0.0;
+void AttachClient::handle_waiting_for_service() {
 
   // Check if service response is ready
-  if (service_future_.wait_for(std::chrono::milliseconds(0)) ==
-      std::future_status::ready) {
-    auto response = service_future_.get();
+  if (service_called_) {
+    if (service_future_.wait_for(std::chrono::milliseconds(0)) ==
+        std::future_status::ready) {
+      auto response = service_future_.get();
 
-    RCLCPP_INFO(this->get_logger(), "Service response received: complete=%s",
-                response->complete ? "true" : "false");
+      RCLCPP_INFO(this->get_logger(), "Service response received: complete=%s",
+                  response->complete ? "true" : "false");
 
-    current_state_ = State::FINISHED;
+      current_state_ = State::FINISHED;
+      return;
+    }
+  } else {
+    // For first time iteration
+    current_state_ = State::CALLING_SERVICE;
   }
 }
 
@@ -151,7 +117,7 @@ if (static_tf_exists(
 found.");
 }
 */
-// bool ApproachClient::cart_frame_available(
+// bool AttachClient::cart_frame_available(
 //     std::shared_ptr<tf2_ros::Buffer> tf_buffer) {
 //   try {
 //     tf_buffer->lookupTransform("cart_frame", "base_link", tf2::TimePointZero,
@@ -164,11 +130,7 @@ found.");
 //   }
 // }
 
-void ApproachClient::handle_finished(geometry_msgs::msg::Twist &twist_msg) {
-  // Complete stop
-  twist_msg.linear.x = 0.0;
-  twist_msg.angular.z = 0.0;
-
+void AttachClient::handle_finished() {
   // Prevent multiple shutdown
   static bool shutdown_initiated = false;
 
@@ -184,6 +146,10 @@ void ApproachClient::handle_finished(geometry_msgs::msg::Twist &twist_msg) {
     rclcpp::shutdown();
   }
 
+}
+
 } // namespace my_components
 
-#endif // COMPOSITION__APPROACH_CLIENT_HPP_
+#include "rclcpp_components/register_node_macro.hpp"
+
+RCLCPP_COMPONENTS_REGISTER_NODE(my_components::AttachClient)

@@ -10,9 +10,13 @@
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
 
-using namespace std::chrono_literals;
+// using namespace std::chrono_literals;
+
+using std::placeholders::_1;
+using std::placeholders::_2;
 
 namespace my_components {
+
 PreApproach::PreApproach(const rclcpp::NodeOptions &options)
     : Node("pre_approach_node", options),
       current_state_(State::MOVING_FORWARD) {
@@ -25,12 +29,11 @@ PreApproach::PreApproach(const rclcpp::NodeOptions &options)
 
   // Initialize subscribers and publishers
   scan_subscription_ = this->create_subscription<sensor_msgs::msg::LaserScan>(
-      "/scan", 10,
-      std::bind(&PreApproach::scan_callback, this, std::placeholders::_1));
+      "/scan", 10, std::bind(&PreApproach::scan_callback, this, _1));
 
   odom_subscription_ = this->create_subscription<nav_msgs::msg::Odometry>(
       "/diffbot_base_controller/odom", 10,
-      std::bind(&PreApproach::odom_callback, this, std::placeholders::_1));
+      std::bind(&PreApproach::odom_callback, this, _1));
 
   cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>(
       "/diffbot_base_controller/cmd_vel_unstamped", 10);
@@ -42,8 +45,9 @@ PreApproach::PreApproach(const rclcpp::NodeOptions &options)
   target_yaw_ = 0.0;
 
   // Control loop timer - runs the state machine
-  control_timer_ = this->create_wall_timer(
-      100ms, std::bind(&PreApproach::control_loop, this));
+  control_timer_ =
+      this->create_wall_timer(std::chrono::milliseconds(100),
+                              std::bind(&PreApproach::control_loop, this));
 
   RCLCPP_INFO(this->get_logger(),
               "Pre-approach started. CurState: %s Target: %.2f m, Rotation: "
@@ -180,8 +184,7 @@ void PreApproach::handle_rotating(geometry_msgs::msg::Twist &twist_msg) {
   while (angle_diff < -M_PI)
     angle_diff += 2.0 * M_PI;
 
-  // Check for target (tolerance of 2 degrees)
-  // if (std::abs(angle_diff) < 0.035) // 2 degrees in radians
+  // Check for target (tolerance of 1 degrees)
   if (std::abs(angle_diff) < 0.017) // 1 degrees in radians
   {
     // Rotation complete
@@ -222,8 +225,17 @@ void PreApproach::handle_waiting_for_service(
         "Service `/approach_shelf` not running. Preparing for shutdown");
     current_state_ = State::FINISHED;
   } else {
-    // wait for 20 seconds to complete the client and server to complete
-    rclcpp::sleep_for(20s);
+    // RCLCPP_INFO(
+    //     this->get_logger(),
+    //     "Service `/approach_shelf` found. Waiting for client to call it...");
+    // static int wait_count = 0;
+    // // if (++wait_count > 200) {
+    // if (++wait_count > 20000000) {
+    //   // state change after 20 seconds (100ms * 200)
+    //   RCLCPP_INFO(this->get_logger(),
+    //               "Waited sufficient time for service completion");
+    //   current_state_ = State::FINISHED;
+    // }
   }
 }
 
@@ -243,8 +255,8 @@ void PreApproach::handle_finished(geometry_msgs::msg::Twist &twist_msg) {
     // Cancel main timer
     control_timer_->cancel();
 
-    // Complete shutdown
-    rclcpp::shutdown();
+    // Complete shutdown -seems container will manage lifecycle. need to test
+    // rclcpp::shutdown();
   }
 }
 

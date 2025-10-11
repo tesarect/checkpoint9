@@ -1,4 +1,4 @@
-#include "my_components/readodom_component.hpp"
+#include "my_components/read_odom.hpp"
 
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -12,7 +12,7 @@ namespace my_components {
 OdomSubscriber::OdomSubscriber(const rclcpp::NodeOptions &options,
                                std::shared_ptr<double> current_yaw,
                                std::shared_ptr<std::mutex> mtx)
-    : Node("odom_subscriber", options), current_yaw_(current_yaw), mtx_(mtx) {
+    : Node("odom_subscriber", options), current_yaw_(current_yaw), yaw_mtx_(mtx) {
   auto callback =
       [this](const typename nav_msgs::msg::Odometry::SharedPtr msg) -> void {
     // Convert quaternion to yaw angle
@@ -24,7 +24,7 @@ OdomSubscriber::OdomSubscriber(const rclcpp::NodeOptions &options,
     double roll, pitch;
     m.getRPY(roll, pitch, yaw);
 
-    std::lock_guard<std::mutex> lock(*mtx_);
+    std::lock_guard<std::mutex> lock(*yaw_mtx_);
     *current_yaw_ = yaw;
   };
 
@@ -34,6 +34,6 @@ OdomSubscriber::OdomSubscriber(const rclcpp::NodeOptions &options,
 
 } // namespace my_components
 
-#include "rclcpp_components/register_node_macro.hpp"
+// #include "rclcpp_components/register_node_macro.hpp"
 
-RCLCPP_COMPONENTS_REGISTER_NODE(my_components::OdomSubscriber)
+// RCLCPP_COMPONENTS_REGISTER_NODE(my_components::OdomSubscriber)
