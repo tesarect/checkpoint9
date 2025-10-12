@@ -12,7 +12,8 @@ namespace my_components {
 OdomSubscriber::OdomSubscriber(const rclcpp::NodeOptions &options,
                                std::shared_ptr<double> current_yaw,
                                std::shared_ptr<std::mutex> mtx)
-    : Node("odom_subscriber", options), current_yaw_(current_yaw), yaw_mtx_(mtx) {
+    : Node("odom_subscriber", options), current_yaw_(current_yaw),
+      yaw_mtx_(mtx) {
   auto callback =
       [this](const typename nav_msgs::msg::Odometry::SharedPtr msg) -> void {
     // Convert quaternion to yaw angle

@@ -12,6 +12,7 @@
 #include "tf2_ros/transform_listener.h"
 #include <memory>
 #include <mutex>
+#include <sensor_msgs/msg/laser_scan.hpp>
 
 using namespace std::chrono_literals;
 
@@ -21,10 +22,12 @@ class AttachServer : public rclcpp::Node {
 
 public:
   COMPOSITION_PUBLIC
-  explicit AttachServer(
-      const rclcpp::NodeOptions &options,
-      std::shared_ptr<sensor_msgs::msg::LaserScan> latest_scan,
-      std::shared_ptr<std::mutex> scan_mtx);
+  explicit AttachServer(const rclcpp::NodeOptions &options);
+
+  //   explicit AttachServer(
+  //       const rclcpp::NodeOptions &options,
+  //       std::shared_ptr<sensor_msgs::msg::LaserScan> latest_scan,
+  //       std::shared_ptr<std::mutex> scan_mtx);
 
 protected:
   void control_loop();
@@ -33,6 +36,7 @@ private:
   rclcpp::Service<my_components::srv::GoToLoading>::SharedPtr
       approach_shelf_service_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
+  rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr laser_sub_;
   std::shared_ptr<tf2_ros::StaticTransformBroadcaster>
       cart_static_tf_broadcaster_;
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
@@ -45,6 +49,7 @@ private:
   bool cartframe_broadcasted_;
   double front_distance_;
 
+  void laser_callback(const sensor_msgs::msg::LaserScan::SharedPtr msg);
   void handle_approach_shelf(
       const std::shared_ptr<my_components::srv::GoToLoading::Request> request,
       std::shared_ptr<my_components::srv::GoToLoading::Response> response);

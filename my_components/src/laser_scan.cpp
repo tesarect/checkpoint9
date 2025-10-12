@@ -22,6 +22,11 @@ LaserScan::LaserScan(const rclcpp::NodeOptions &options,
 
     std::lock_guard<std::mutex> lock(*latest_scan_mtx_);
     *latest_scan_ = *msg;
+
+    if (!first_scan_received_) {
+      first_scan_received_ = true;
+      RCLCPP_INFO(this->get_logger(), "First laser scan received!");
+    }
   };
 }
 

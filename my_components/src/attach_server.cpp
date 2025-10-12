@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <ios>
 #include <iterator>
@@ -37,12 +38,15 @@ using std::placeholders::_2;
 
 namespace my_components {
 
-AttachServer::AttachServer(
-    const rclcpp::NodeOptions &options,
-    std::shared_ptr<sensor_msgs::msg::LaserScan> latest_scan,
-    std::shared_ptr<std::mutex> scan_mtx)
-    : Node("attach_server_node", options), latest_scan_(latest_scan),
-      scan_mtx_(scan_mtx) {
+// AttachServer::AttachServer(
+//     const rclcpp::NodeOptions &options,
+//     std::shared_ptr<sensor_msgs::msg::LaserScan> latest_scan,
+//     std::shared_ptr<std::mutex> scan_mtx)
+//     : Node("attach_server", options), latest_scan_(latest_scan),
+//       scan_mtx_(scan_mtx)
+
+AttachServer::AttachServer(const rclcpp::NodeOptions &options)
+    : Node("attach_server", options) {
 
   approach_shelf_service_ =
       this->create_service<my_components::srv::GoToLoading>(
@@ -51,6 +55,9 @@ AttachServer::AttachServer(
 
   cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>(
       "/diffbot_base_controller/cmd_vel_unstamped", 10);
+
+  laser_sub_ = this->create_subscription<sensor_msgs::msg::LaserScan>(
+      "/scan", 10, std::bind(&AttachServer::laser_callback, this, _1));
 
   // TF broadcaster
   cart_static_tf_broadcaster_ =
@@ -66,6 +73,11 @@ AttachServer::AttachServer(
               "Approach Shelf service Started @ `/approach_shelf`");
 }
 
+void AttachServer::laser_callback(
+    const sensor_msgs::msg::LaserScan::SharedPtr msg) {
+  latest_scan_ = msg;
+}
+
 void AttachServer::handle_approach_shelf(
     const std::shared_ptr<my_components::srv::GoToLoading::Request> request,
     std::shared_ptr<my_components::srv::GoToLoading::Response> response) {
@@ -75,9 +87,17 @@ void AttachServer::handle_approach_shelf(
               request->attach_to_shelf ? "true" : "false");
 
   // Check if we have laser scan data
-  std::lock_guard<std::mutex> lock(*scan_mtx_);
+  //   std::lock_guard<std::mutex> lock(*scan_mtx_);
   if (!latest_scan_) {
     RCLCPP_WARN(this->get_logger(), "No laser scan data available yet");
+    response->complete = false;
+    return;
+  }
+
+  // Check if scan has been populated with real data -------------
+  if (latest_scan_->ranges.empty()) {
+    RCLCPP_WARN(this->get_logger(),
+                "Laser scan data not ready yet (empty ranges)");
     response->complete = false;
     return;
   }
@@ -107,9 +127,28 @@ void AttachServer::handle_approach_shelf(
 }
 
 bool AttachServer::detect_and_broadcast_cart_frame() {
-  std::lock_guard<std::mutex> lock(*scan_mtx_);
   const std::vector<float> &intensity_data = latest_scan_->intensities;
   const std::vector<float> &ranges = latest_scan_->ranges;
+
+  // Safety checks ----------------
+  if (!latest_scan_) {
+    RCLCPP_WARN(this->get_logger(), "latest_scan_ is null");
+    return false;
+  }
+
+  // DEBUG: Print intensity statistics
+  float min_intensity =
+      *std::min_element(intensity_data.begin(), intensity_data.end());
+  float max_intensity =
+      *std::max_element(intensity_data.begin(), intensity_data.end());
+  size_t non_zero_count =
+      std::count_if(intensity_data.begin(), intensity_data.end(),
+                    [](float v) { return v > 0.0f; });
+
+  RCLCPP_INFO(this->get_logger(),
+              "Intensity data: size=%zu, min=%.2f, max=%.2f, non-zero=%zu",
+              intensity_data.size(), min_intensity, max_intensity,
+              non_zero_count);
 
   if (intensity_data.empty()) {
     RCLCPP_WARN(this->get_logger(), "No intensity data available");

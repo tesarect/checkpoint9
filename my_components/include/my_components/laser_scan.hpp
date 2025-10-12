@@ -20,7 +20,8 @@ public:
 private:
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr laser_sub_;
   sensor_msgs::msg::LaserScan::SharedPtr latest_scan_;
-  std::shared_ptr<std::mutex> latest_scan_mtx_;
+  std::shared_ptr<std::mutex> latest_scan_mtx_;private:
+  bool first_scan_received_;
 };
 
 } // namespace my_components

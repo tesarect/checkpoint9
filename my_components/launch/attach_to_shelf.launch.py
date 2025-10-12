@@ -22,6 +22,7 @@ def generate_launch_description():
             ],
             emulate_tty=True,
             output='screen',
+            prefix='bash -c \'sleep 3; $0 $@\''
     )
 
     # Find package share directory for rviz config
@@ -34,20 +35,19 @@ def generate_launch_description():
         executable='rviz2',
         name='rviz2',
         arguments=['-d', rviz_config_file],
-        output='screen'
+        # output='screen'
     )
 
     # Manual composition (AttachServer, LaserScan & OdomSubscriber)
     manual_composition_node = Node(
         package='my_components',
         executable='manual_composition',
-        name='manual_composition',
         emulate_tty=True,
         output='screen'
     )
 
     return LaunchDescription([
+        rviz_node,
         container,
-        manual_composition_node,
-        rviz_node
+        manual_composition_node
     ])

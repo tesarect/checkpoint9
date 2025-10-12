@@ -1,6 +1,7 @@
 #include "my_components/attach_client.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "my_components/srv/go_to_loading.hpp"
+#include "rclcpp/logging.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include <chrono>
 
@@ -12,7 +13,7 @@
 namespace my_components {
 
 AttachClient::AttachClient(const rclcpp::NodeOptions &options)
-    : Node("attach_client_node", options) {
+    : Node("attach_client", options) {
   approach_shelf_client_ =
       this->create_client<my_components::srv::GoToLoading>("/approach_shelf");
 
@@ -60,7 +61,7 @@ void AttachClient::handle_calling_service() {
 
   if (!service_called_) {
     // Wait for service to be available
-    if (!approach_shelf_client_->wait_for_service(std::chrono::seconds(15))) {
+    if (!approach_shelf_client_->wait_for_service(std::chrono::seconds(45))) {
       RCLCPP_WARN(this->get_logger(), "Waiting for /approach_shelf service...");
       return;
     }
@@ -86,11 +87,20 @@ void AttachClient::handle_calling_service() {
 
 void AttachClient::handle_waiting_for_service() {
 
+  int recall_attempt = 0;
+
   // Check if service response is ready
   if (service_called_) {
     if (service_future_.wait_for(std::chrono::milliseconds(0)) ==
         std::future_status::ready) {
       auto response = service_future_.get();
+
+      if (!response->complete && recall_attempt==5) {
+        RCLCPP_INFO(this->get_logger(),
+                    "responce NOT completed yet, attempt(%d)", recall_attempt);
+        recall_attempt += 1;
+        return;
+      }
 
       RCLCPP_INFO(this->get_logger(), "Service response received: complete=%s",
                   response->complete ? "true" : "false");
@@ -103,32 +113,6 @@ void AttachClient::handle_waiting_for_service() {
     current_state_ = State::CALLING_SERVICE;
   }
 }
-
-// TODO : Do i need to check if cartframe is available, on the client side ?
-/* function implemintation not done anywhere yet
-if (static_tf_exists(
-        std::make_shared<tf2_ros::Buffer>(this->get_clock()),
-        "map", "base_link",
-        rclcpp::Duration::from_seconds(0.1)))
-{
-    RCLCPP_INFO(this->get_logger(), "Static transform map → base_link exists!");
-} else {
-    RCLCPP_WARN(this->get_logger(), "Static transform map → base_link not
-found.");
-}
-*/
-// bool AttachClient::cart_frame_available(
-//     std::shared_ptr<tf2_ros::Buffer> tf_buffer) {
-//   try {
-//     tf_buffer->lookupTransform("cart_frame", "base_link", tf2::TimePointZero,
-//                                timeout);
-//     return true;
-//   } catch (const tf2::TransformException &ex) {
-//     RCLCPP_WARN(rclcpp::get_logger("tf_checker"),
-//                 "cart frame TF not available: %s", ex.what());
-//     return false;
-//   }
-// }
 
 void AttachClient::handle_finished() {
   // Prevent multiple shutdown
@@ -145,7 +129,6 @@ void AttachClient::handle_finished() {
     // Complete shutdown
     rclcpp::shutdown();
   }
-
 }
 
 } // namespace my_components

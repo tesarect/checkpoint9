@@ -67,14 +67,14 @@ rclcpp_components_register_nodes(attach_client_component "my_components::AttachC
 set(node_plugins "${node_plugins}my_components::AttachClient;$<TARGET_FILE:attach_client>\n")
 
 # manual composition -------------------
-add_library(laser_scan_component SHARED src/laser_scan.cpp)
-target_compile_definitions(laser_scan_component PRIVATE "COMPOSITION_BUILDING_DLL")
-ament_target_dependencies(laser_scan_component
-  "rclcpp"
-  "rclcpp_components"
-  "sensor_msgs")
-target_link_libraries(laser_scan_component "${cpp_typesupport_target}")
-# rclcpp_components_register_nodes(laser_scan_component "my_components::LaserScan")
+# add_library(laser_scan_component SHARED src/laser_scan.cpp)
+# target_compile_definitions(laser_scan_component PRIVATE "COMPOSITION_BUILDING_DLL")
+# ament_target_dependencies(laser_scan_component
+#   "rclcpp"
+#   "rclcpp_components"
+#   "sensor_msgs")
+# target_link_libraries(laser_scan_component "${cpp_typesupport_target}")
+# # rclcpp_components_register_nodes(laser_scan_component "my_components::LaserScan")
 
 add_library(read_odom_component SHARED src/read_odom.cpp)
 target_compile_definitions(read_odom_component PRIVATE "COMPOSITION_BUILDING_DLL")
@@ -110,7 +110,7 @@ ament_target_dependencies(manual_composition
   "sensor_msgs"
   "tf2_geometry_msgs")
 target_link_libraries(manual_composition
-  laser_scan_component
+  # laser_scan_component
   read_odom_component
   attach_server_component
   "${cpp_typesupport_target}")
@@ -118,7 +118,7 @@ target_link_libraries(manual_composition
 
 install(TARGETS
   pre_approach_component
-  laser_scan_component
+  # laser_scan_component
   read_odom_component
   attach_server_component
   attach_client_component
