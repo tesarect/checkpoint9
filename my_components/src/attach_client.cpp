@@ -5,11 +5,6 @@
 #include "rclcpp/rclcpp.hpp"
 #include <chrono>
 
-// using std::placeholders::_1;
-// using std::placeholders::_2;
-
-// using namespace std::chrono_literals;
-
 namespace my_components {
 
 AttachClient::AttachClient(const rclcpp::NodeOptions &options)
@@ -74,7 +69,6 @@ void AttachClient::handle_calling_service() {
     auto future = approach_shelf_client_->async_send_request(request);
 
     // Store future for later
-    // service_future_ = future.future.share();
     service_future_ = future;
     service_called_ = true;
     current_state_ = State::WAITING_FOR_SERVICE;
@@ -95,7 +89,7 @@ void AttachClient::handle_waiting_for_service() {
         std::future_status::ready) {
       auto response = service_future_.get();
 
-      if (!response->complete && recall_attempt==5) {
+      if (!response->complete && recall_attempt == 5) {
         RCLCPP_INFO(this->get_logger(),
                     "responce NOT completed yet, attempt(%d)", recall_attempt);
         recall_attempt += 1;

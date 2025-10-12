@@ -1,7 +1,6 @@
 #include "my_components/laser_scan.hpp"
 
 #include "my_components/visibility_control.h"
-// #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/node_options.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include <memory>
@@ -31,7 +30,3 @@ LaserScan::LaserScan(const rclcpp::NodeOptions &options,
 }
 
 } // namespace my_components
-
-// #include "rclcpp_components/register_node_macro.hpp"
-
-// RCLCPP_COMPONENTS_REGISTER_NODE(my_components::LaserScan)

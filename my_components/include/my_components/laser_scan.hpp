@@ -2,7 +2,6 @@
 #define COMPOSITION__LASER_SCAN_HPP_
 
 #include "my_components/visibility_control.h"
-// #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include <memory>
 #include <mutex>
@@ -20,7 +19,9 @@ public:
 private:
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr laser_sub_;
   sensor_msgs::msg::LaserScan::SharedPtr latest_scan_;
-  std::shared_ptr<std::mutex> latest_scan_mtx_;private:
+  std::shared_ptr<std::mutex> latest_scan_mtx_;
+
+private:
   bool first_scan_received_;
 };
 

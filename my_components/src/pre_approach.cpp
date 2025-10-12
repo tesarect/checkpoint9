@@ -10,8 +10,6 @@
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
 
-// using namespace std::chrono_literals;
-
 using std::placeholders::_1;
 using std::placeholders::_2;
 
@@ -38,7 +36,6 @@ PreApproach::PreApproach(const rclcpp::NodeOptions &options)
       "/diffbot_base_controller/cmd_vel_unstamped", 10);
 
   // Initialize state machine
-  // current_state_ = State::MOVING_FORWARD;
   front_distance_ = std::numeric_limits<double>::infinity();
   current_yaw_ = 0.0;
   target_yaw_ = 0.0;
@@ -91,13 +88,6 @@ void PreApproach::odom_callback(const nav_msgs::msg::Odometry::SharedPtr msg) {
 
 void PreApproach::control_loop() {
   auto twist_msg = geometry_msgs::msg::Twist();
-
-  // Just printing status once in a while - need to remove later
-  //   static int loop_count = 0;
-  //   if (loop_count++ % 10 == 0) {
-  //     RCLCPP_INFO(this->get_logger(), "State: %s, Front distance: %.2f m",
-  //                 state_to_string(current_state_).c_str(), front_distance_);
-  //   }
 
   switch (current_state_) {
   case State::MOVING_FORWARD:
@@ -223,18 +213,6 @@ void PreApproach::handle_waiting_for_service(
         this->get_logger(),
         "Service `/approach_shelf` not running. Preparing for shutdown");
     current_state_ = State::FINISHED;
-  } else {
-    // RCLCPP_INFO(
-    //     this->get_logger(),
-    //     "Service `/approach_shelf` found. Waiting for client to call it...");
-    // static int wait_count = 0;
-    // // if (++wait_count > 200) {
-    // if (++wait_count > 20000000) {
-    //   // state change after 20 seconds (100ms * 200)
-    //   RCLCPP_INFO(this->get_logger(),
-    //               "Waited sufficient time for service completion");
-    //   current_state_ = State::FINISHED;
-    // }
   }
 }
 
@@ -253,9 +231,6 @@ void PreApproach::handle_finished(geometry_msgs::msg::Twist &twist_msg) {
 
     // Cancel main timer
     control_timer_->cancel();
-
-    // Complete shutdown -seems container will manage lifecycle. need to test
-    // rclcpp::shutdown();
   }
 }
 

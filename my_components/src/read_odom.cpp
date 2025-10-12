@@ -34,7 +34,3 @@ OdomSubscriber::OdomSubscriber(const rclcpp::NodeOptions &options,
 }
 
 } // namespace my_components
-
-// #include "rclcpp_components/register_node_macro.hpp"
-
-// RCLCPP_COMPONENTS_REGISTER_NODE(my_components::OdomSubscriber)

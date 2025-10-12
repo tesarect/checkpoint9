@@ -24,11 +24,6 @@ public:
   COMPOSITION_PUBLIC
   explicit AttachServer(const rclcpp::NodeOptions &options);
 
-  //   explicit AttachServer(
-  //       const rclcpp::NodeOptions &options,
-  //       std::shared_ptr<sensor_msgs::msg::LaserScan> latest_scan,
-  //       std::shared_ptr<std::mutex> scan_mtx);
-
 protected:
   void control_loop();
 
@@ -56,9 +51,6 @@ private:
   bool detect_and_broadcast_cart_frame();
   bool perform_final_approach();
 };
-
-// TODO: need to shutit down once the final apprach is complete. its dependended
-// on as `preapproach waits if service is still running
 
 } // namespace my_components
 

@@ -32,18 +32,10 @@
 #include <type_traits>
 #include <vector>
 
-// using Empty = std_srvs::srv::Empty;
 using std::placeholders::_1;
 using std::placeholders::_2;
 
 namespace my_components {
-
-// AttachServer::AttachServer(
-//     const rclcpp::NodeOptions &options,
-//     std::shared_ptr<sensor_msgs::msg::LaserScan> latest_scan,
-//     std::shared_ptr<std::mutex> scan_mtx)
-//     : Node("attach_server", options), latest_scan_(latest_scan),
-//       scan_mtx_(scan_mtx)
 
 AttachServer::AttachServer(const rclcpp::NodeOptions &options)
     : Node("attach_server", options) {
@@ -87,14 +79,12 @@ void AttachServer::handle_approach_shelf(
               request->attach_to_shelf ? "true" : "false");
 
   // Check if we have laser scan data
-  //   std::lock_guard<std::mutex> lock(*scan_mtx_);
   if (!latest_scan_) {
     RCLCPP_WARN(this->get_logger(), "No laser scan data available yet");
     response->complete = false;
     return;
   }
 
-  // Check if scan has been populated with real data -------------
   if (latest_scan_->ranges.empty()) {
     RCLCPP_WARN(this->get_logger(),
                 "Laser scan data not ready yet (empty ranges)");
@@ -130,25 +120,11 @@ bool AttachServer::detect_and_broadcast_cart_frame() {
   const std::vector<float> &intensity_data = latest_scan_->intensities;
   const std::vector<float> &ranges = latest_scan_->ranges;
 
-  // Safety checks ----------------
+  // Safety checks
   if (!latest_scan_) {
     RCLCPP_WARN(this->get_logger(), "latest_scan_ is null");
     return false;
   }
-
-  // DEBUG: Print intensity statistics
-  float min_intensity =
-      *std::min_element(intensity_data.begin(), intensity_data.end());
-  float max_intensity =
-      *std::max_element(intensity_data.begin(), intensity_data.end());
-  size_t non_zero_count =
-      std::count_if(intensity_data.begin(), intensity_data.end(),
-                    [](float v) { return v > 0.0f; });
-
-  RCLCPP_INFO(this->get_logger(),
-              "Intensity data: size=%zu, min=%.2f, max=%.2f, non-zero=%zu",
-              intensity_data.size(), min_intensity, max_intensity,
-              non_zero_count);
 
   if (intensity_data.empty()) {
     RCLCPP_WARN(this->get_logger(), "No intensity data available");
@@ -350,7 +326,6 @@ bool AttachServer::perform_final_approach() {
 
   while ((this->now() - start_time).seconds() < move_time) {
     cmd_vel_publisher_->publish(twist_msg);
-    // rclcpp::sleep_for(std::chrono::milliseconds(50));
   }
 
   RCLCPP_INFO(this->get_logger(), "Reached cart_frame position");
@@ -364,7 +339,6 @@ bool AttachServer::perform_final_approach() {
   while ((this->now() - start_time).seconds() < 1.5) {
     // 0.2 m/s * 1.5s = 0.3m
     cmd_vel_publisher_->publish(twist_msg);
-    // rclcpp::sleep_for(std::chrono::milliseconds(50));
   }
 
   // Final stop
@@ -390,7 +364,3 @@ bool AttachServer::perform_final_approach() {
 }
 
 } // namespace my_components
-
-// #include "rclcpp_components/register_node_macro.hpp"
-
-// RCLCPP_COMPONENTS_REGISTER_NODE(my_components::AttachServer)
